@@ -7,30 +7,12 @@
 #include "secrets.h"
 #endif
 
-// Convert UTF-8 to what gfx text can draw: ASCII + accent marker bytes (1 = ring, 2 = diaeresis, 3 = acute).
-static void sanitize(const char* in, char* out, size_t cap) {
-  size_t n = 0;
-  auto put = [&](char c) { if (n + 1 < cap) out[n++] = c; };
-  for (const uint8_t* p = (const uint8_t*)in; *p; p++) {
-    if (*p < 0x80) { put((char)*p); continue; }
-    if (*p == 0xC3 && p[1]) {
-      uint8_t c = *++p;
-      switch (c) {
-        case 0x85: case 0xA5: put(1); put('A'); break;                         // Å å
-        case 0x84: case 0xA4: put(2); put('A'); break;                         // Ä ä
-        case 0x96: case 0xB6: case 0x98: case 0xB8: put(2); put('O'); break;   // Ö ö Ø ø
-        case 0x9C: case 0xBC: put(2); put('U'); break;                         // Ü ü
-        case 0x89: case 0xA9: case 0x88: case 0xA8: put(3); put('E'); break;   // É é È è
-        case 0x86: case 0xA6: put('A'); put('E'); break;                       // Æ æ
-        default: put('?'); break;
-      }
-    } else {
-      // skip other multi-byte sequences
-      while ((p[1] & 0xC0) == 0x80) p++;
-      put('?');
-    }
-  }
-  out[n] = 0;
+static void sanitize(const char* in, char* out, size_t cap) {  // plain bounded copy (fonts handle UTF-8)
+  strlcpy(out, in, cap);
+  size_t n = strlen(out);  // don't leave a cut-off multi-byte character at the end
+  while (n && ((uint8_t)out[n - 1] & 0xC0) == 0x80) n--;
+  if (n && (uint8_t)out[n - 1] >= 0xC0) n--;
+  if (n < strlen(out) && strlen(in) >= cap - 1) out[n] = 0;
 }
 
 static bool getJson(const String& url, JsonDocument& doc) {

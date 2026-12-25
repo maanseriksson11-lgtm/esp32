@@ -1,4 +1,9 @@
 #include "gfx.h"
+#include "fonts.h"
+#include <stdlib.h>
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "stb_truetype.h"
 #include <math.h>
 #include <string.h>
 
@@ -107,103 +112,81 @@ void Canvas::crescent(float cx, float cy, float r, float cdx, float cdy, float c
     }
 }
 
-// ---- 5x7 font (column-major, bit0 = top row) -------------------------------------------------
-struct Glyph { char c; uint8_t col[5]; };
-static const Glyph FONT[] = {
-  {' ', {0x00, 0x00, 0x00, 0x00, 0x00}}, {'-', {0x08, 0x08, 0x08, 0x08, 0x08}},
-  {'.', {0x00, 0x60, 0x60, 0x00, 0x00}}, {',', {0x00, 0x50, 0x30, 0x00, 0x00}},
-  {':', {0x00, 0x36, 0x36, 0x00, 0x00}}, {'/', {0x20, 0x10, 0x08, 0x04, 0x02}},
-  {'%', {0x23, 0x13, 0x08, 0x64, 0x62}}, {'?', {0x02, 0x01, 0x51, 0x09, 0x06}},
-  {'+', {0x08, 0x08, 0x3E, 0x08, 0x08}},
-  {'0', {0x3E, 0x51, 0x49, 0x45, 0x3E}}, {'1', {0x00, 0x42, 0x7F, 0x40, 0x00}},
-  {'2', {0x42, 0x61, 0x51, 0x49, 0x46}}, {'3', {0x21, 0x41, 0x45, 0x4B, 0x31}},
-  {'4', {0x18, 0x14, 0x12, 0x7F, 0x10}}, {'5', {0x27, 0x45, 0x45, 0x45, 0x39}},
-  {'6', {0x3C, 0x4A, 0x49, 0x49, 0x30}}, {'7', {0x01, 0x71, 0x09, 0x05, 0x03}},
-  {'8', {0x36, 0x49, 0x49, 0x49, 0x36}}, {'9', {0x06, 0x49, 0x49, 0x29, 0x1E}},
-  {'A', {0x7E, 0x11, 0x11, 0x11, 0x7E}}, {'B', {0x7F, 0x49, 0x49, 0x49, 0x36}},
-  {'C', {0x3E, 0x41, 0x41, 0x41, 0x22}}, {'D', {0x7F, 0x41, 0x41, 0x22, 0x1C}},
-  {'E', {0x7F, 0x49, 0x49, 0x49, 0x41}}, {'F', {0x7F, 0x09, 0x09, 0x09, 0x01}},
-  {'G', {0x3E, 0x41, 0x49, 0x49, 0x7A}}, {'H', {0x7F, 0x08, 0x08, 0x08, 0x7F}},
-  {'I', {0x00, 0x41, 0x7F, 0x41, 0x00}}, {'J', {0x20, 0x40, 0x41, 0x3F, 0x01}},
-  {'K', {0x7F, 0x08, 0x14, 0x22, 0x41}}, {'L', {0x7F, 0x40, 0x40, 0x40, 0x40}},
-  {'M', {0x7F, 0x02, 0x0C, 0x02, 0x7F}}, {'N', {0x7F, 0x04, 0x08, 0x10, 0x7F}},
-  {'O', {0x3E, 0x41, 0x41, 0x41, 0x3E}}, {'P', {0x7F, 0x09, 0x09, 0x09, 0x06}},
-  {'Q', {0x3E, 0x41, 0x51, 0x21, 0x5E}}, {'R', {0x7F, 0x09, 0x19, 0x29, 0x46}},
-  {'S', {0x46, 0x49, 0x49, 0x49, 0x31}}, {'T', {0x01, 0x01, 0x7F, 0x01, 0x01}},
-  {'U', {0x3F, 0x40, 0x40, 0x40, 0x3F}}, {'V', {0x1F, 0x20, 0x40, 0x20, 0x1F}},
-  {'W', {0x3F, 0x40, 0x38, 0x40, 0x3F}}, {'X', {0x63, 0x14, 0x08, 0x14, 0x63}},
-  {'Y', {0x07, 0x08, 0x70, 0x08, 0x07}}, {'Z', {0x61, 0x51, 0x49, 0x45, 0x43}},
-};
+// ---- TrueType text (stb_truetype) ---------------------------------------------------------------
+struct Font { stbtt_fontinfo info; };
+static Font F_BOLD, F_MED;
+static bool fontsReady = false;
 
-static const uint8_t* glyph(char c) {
-  if (c >= 'a' && c <= 'z') c -= 32;
-  for (const Glyph& g : FONT) if (g.c == c) return g.col;
-  return glyph('?');
+static void initFonts() {
+  if (fontsReady) return;
+  stbtt_InitFont(&F_BOLD.info, font_bold, 0);
+  stbtt_InitFont(&F_MED.info, font_medium, 0);
+  fontsReady = true;
+}
+Font* fontBold() { initFonts(); return &F_BOLD; }
+Font* fontMedium() { initFonts(); return &F_MED; }
+
+// Small glyph-bitmap cache: the same big digits are redrawn every second.
+struct CacheEntry { const Font* f; int cp; float em; unsigned char* bmp; bool used; int w, h, ox, oy; };
+static CacheEntry cache[48];
+static int cacheNext = 0;
+
+static const CacheEntry* getGlyph(const Font* f, int cp, float em) {
+  for (auto& e : cache) if (e.used && e.f == f && e.cp == cp && e.em == em) return &e;
+  CacheEntry& e = cache[cacheNext];
+  cacheNext = (cacheNext + 1) % (int)(sizeof cache / sizeof cache[0]);
+  if (e.bmp) stbtt_FreeBitmap(e.bmp, nullptr);
+  e.bmp = nullptr;
+  float sc = stbtt_ScaleForMappingEmToPixels(&f->info, em);
+  e.bmp = stbtt_GetCodepointBitmap(&f->info, sc, sc, cp, &e.w, &e.h, &e.ox, &e.oy);
+  e.f = f; e.cp = cp; e.em = em; e.used = true;
+  if (!e.bmp) e.w = e.h = 0;  // e.g. space
+  return &e;
 }
 
-// Accent marks are encoded as bytes 1..3 in the string: 1 = ring (Å), 2 = diaeresis (Ä/Ö/Ü), 3 = acute (É).
-// The base letter follows the accent byte.
-int Canvas::textWidth(const char* s, int scale) {
+static int nextCp(const char*& s) {
+  const unsigned char* p = (const unsigned char*)s;
+  int c = *p++;
+  if (c >= 0xF0) { c = ((c & 7) << 18) | ((p[0] & 63) << 12) | ((p[1] & 63) << 6) | (p[2] & 63); p += 3; }
+  else if (c >= 0xE0) { c = ((c & 15) << 12) | ((p[0] & 63) << 6) | (p[1] & 63); p += 2; }
+  else if (c >= 0xC0) { c = ((c & 31) << 6) | (p[0] & 63); p += 1; }
+  s = (const char*)p;
+  return c;
+}
+
+float Canvas::advance(Font* f, int cp, float em) {
+  int adv, lsb;
+  stbtt_GetCodepointHMetrics(&f->info, cp, &adv, &lsb);
+  return adv * stbtt_ScaleForMappingEmToPixels(&f->info, em);
+}
+
+float Canvas::capHeight(Font* f, float em) {
+  int x0, y0, x1, y1;
+  stbtt_GetCodepointBox(&f->info, 'H', &x0, &y0, &x1, &y1);
+  return y1 * stbtt_ScaleForMappingEmToPixels(&f->info, em);
+}
+
+int Canvas::ttfWidth(Font* f, const char* s, float em, float track) {
+  float w = 0;
   int n = 0;
-  for (; *s; s++) if ((uint8_t)*s > 3) n++;
-  return n ? n * 6 * scale - scale : 0;
+  while (*s) { w += advance(f, nextCp(s), em) + track * em; n++; }
+  return (int)(n ? w - track * em : 0);
 }
 
-int Canvas::text(int x, int y, const char* s, int scale, uint32_t rgb, float a) {
-  int x0 = x, accent = 0;
-  for (; *s; s++) {
-    if ((uint8_t)*s <= 3) { accent = *s; continue; }
-    const uint8_t* g = glyph(*s);
-    for (int cx = 0; cx < 5; cx++)
-      for (int cy = 0; cy < 7; cy++)
-        if (g[cx] & (1 << cy)) rect(x + cx * scale, y + cy * scale, scale, scale, rgb, a);
-    if (accent == 1) {  // ring
-      rect(x + 2 * scale, y - 3 * scale, scale, scale, rgb, a);
-      rect(x + 1 * scale, y - 2 * scale, scale, scale, rgb, a);
-      rect(x + 3 * scale, y - 2 * scale, scale, scale, rgb, a);
-      rect(x + 2 * scale, y - 1 * scale, scale, scale, rgb, a);
-    } else if (accent == 2) {
-      rect(x + 1 * scale, y - 2 * scale, scale, scale, rgb, a);
-      rect(x + 3 * scale, y - 2 * scale, scale, scale, rgb, a);
-    } else if (accent == 3) {
-      rect(x + 3 * scale, y - 3 * scale, scale, scale, rgb, a);
-      rect(x + 2 * scale, y - 2 * scale, scale, scale, rgb, a);
-    }
-    accent = 0;
-    x += 6 * scale;
+// y = top of capital letters; text is positioned on the baseline below that.
+int Canvas::ttf(Font* f, int x, int y, const char* s, float em, uint32_t rgb, float a, float track) {
+  float base = y + capHeight(f, em);
+  float pen = x;
+  while (*s) {
+    int cp = nextCp(s);
+    const CacheEntry* g = getGlyph(f, cp, em);
+    int gx = (int)lroundf(pen) + g->ox, gy = (int)lroundf(base) + g->oy;
+    for (int j = 0; j < g->h; j++)
+      for (int i = 0; i < g->w; i++) {
+        unsigned char cov = g->bmp[j * g->w + i];
+        if (cov) blend(gx + i, gy + j, rgb, a * cov / 255.f);
+      }
+    pen += advance(f, cp, em) + track * em;
   }
-  return x - x0;
-}
-
-// ---- 7-segment digits -------------------------------------------------------------------------
-//            a
-//          f   b
-//            g
-//          e   c
-//            d
-static const uint8_t SEG[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};  // bit0=a .. bit6=g
-
-void Canvas::digit(int x, int y, int dw, int dh, int t, char ch, uint32_t on, uint32_t ghost) {
-  uint8_t mask = 0;
-  bool ghostAll = true;
-  if (ch >= '0' && ch <= '9') mask = SEG[ch - '0'];
-  else if (ch == '-') mask = 0x40;
-  else if (ch == ' ') ghostAll = false;
-  float r = t / 2.f;
-  float gap = t * 0.62f;
-  float xl = x + r, xr = x + dw - r, yt = y + r, ym = y + dh / 2.f, yb = y + dh - r;
-  struct S { float x0, y0, x1, y1; } segs[7] = {
-    {xl + gap, yt, xr - gap, yt},   // a
-    {xr, yt + gap, xr, ym - gap},   // b
-    {xr, ym + gap, xr, yb - gap},   // c
-    {xl + gap, yb, xr - gap, yb},   // d
-    {xl, ym + gap, xl, yb - gap},   // e
-    {xl, yt + gap, xl, ym - gap},   // f
-    {xl + gap, ym, xr - gap, ym},   // g
-  };
-  for (int i = 0; i < 7; i++) {
-    bool lit = mask & (1 << i);
-    if (!lit && (!ghostAll || ghost == 0)) continue;
-    capsule(segs[i].x0, segs[i].y0, segs[i].x1, segs[i].y1, r, lit ? on : ghost);
-  }
+  return (int)(pen - x);
 }

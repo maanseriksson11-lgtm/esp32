@@ -111,97 +111,81 @@ static void icon(Canvas& c, float cx, float cy, float size, int code, bool day) 
 }
 
 // ---- layout ------------------------------------------------------------------------------------
-static const char* DAYS[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
-static const char* MONTHS[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+static const char* DAYS[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+static const char* MONTHS[] = {"January", "February", "March", "April", "May", "June", "July", "August",
+                               "September", "October", "November", "December"};
 
-static void bigDigits(Canvas& c, int x, int y, int dw, int dh, int t, int gap, const char* s, uint32_t on,
-                      uint32_t ghost, int* endX = nullptr) {
-  for (; *s; s++) {
-    c.digit(x, y, dw, dh, t, *s, on, ghost);
-    x += dw + gap;
-  }
-  if (endX) *endX = x - gap;
+static int centerX(Canvas& c, Font* f, const char* s, float em, float track = 0) {
+  return (c.w - Canvas::ttfWidth(f, s, em, track)) / 2;
 }
 
 void renderClock(Canvas& c, const RenderState& s) {
   const Weather* w = s.weather;
+  Font* bold = fontBold();
+  Font* med = fontMedium();
   uint32_t top, bot;
   theme(w, top, bot);
   c.gradient(top, bot);
-  uint32_t ghost = Canvas::mix(bot, WHITE, 0.07f);
+  char buf[96];
 
-  // header: city (left) + date (right)
-  char buf[64];
-  if (w && w->hasLocation) c.text(48, 40, w->city, 4, SOFT);
+  // date, centred like a phone lock screen
   if (s.hasTime) {
     snprintf(buf, sizeof buf, "%s %d %s", DAYS[s.wday % 7], s.mday, MONTHS[s.mon % 12]);
-    c.text(c.w - 48 - Canvas::textWidth(buf, 4), 40, buf, 4, SOFT);
+    c.ttf(med, centerX(c, med, buf, 40), 30, buf, 40, SOFT);
   }
 
-  // clock
-  const int DW = 170, DH = 290, T = 36, G = 26, CW = 40, Y = 90;
-  int total = 4 * DW + CW + 4 * G;
-  int x = (c.w - total) / 2;
+  // time: tabular digit cells so nothing jitters when the digits change
+  const float EM = 300;
+  float cell = 0;
+  for (char d = '0'; d <= '9'; d++) cell = fmaxf(cell, Canvas::advance(bold, d, EM));
+  cell -= EM * 0.04f;
+  float colonW = EM * 0.30f;
+  float total = 4 * cell + colonW;
+  float x = (c.w - total) / 2;
+  const int Y = 112;
+  float capH = Canvas::capHeight(bold, EM);
   if (s.hasTime) {
-    char hh[3], mm[3];
-    snprintf(hh, sizeof hh, "%02d", s.hour);
-    snprintf(mm, sizeof mm, "%02d", s.min);
-    bigDigits(c, x, Y, DW, DH, T, G, hh, WHITE, ghost);
-    int cx = x + 2 * (DW + G) + CW / 2;
+    char t[5] = {char('0' + s.hour / 10), char('0' + s.hour % 10), char('0' + s.min / 10), char('0' + s.min % 10), 0};
+    for (int i = 0; i < 4; i++) {
+      float px = x + (i < 2 ? i * cell : 2 * cell + colonW + (i - 2) * cell);
+      char ch[2] = {t[i], 0};
+      float adv = Canvas::advance(bold, ch[0], EM);
+      c.ttf(bold, (int)(px + (cell - adv) / 2 + EM * 0.02f), Y, ch, EM, WHITE);
+    }
+    float cx = x + 2 * cell + colonW / 2, r = EM * 0.045f;
     bool on = (s.sec % 2) == 0;
-    c.circle(cx, Y + DH * 0.33f, T * 0.5f, WHITE, on ? 1.f : 0.25f);
-    c.circle(cx, Y + DH * 0.67f, T * 0.5f, WHITE, on ? 1.f : 0.25f);
-    bigDigits(c, x + 2 * (DW + G) + CW + G, Y, DW, DH, T, G, mm, WHITE, ghost);
-    // seconds progress line
-    float f = (s.sec + 0.0f) / 59.f;
-    c.capsule(x + 4, Y + DH + 34, x + total - 4, Y + DH + 34, 3, WHITE, 0.12f);
-    if (s.sec > 0) c.capsule(x + 4, Y + DH + 34, x + 4 + (total - 8) * f, Y + DH + 34, 3, GOLD, 0.9f);
+    c.circle(cx, Y + capH * 0.30f, r, WHITE, on ? 1.f : 0.3f);
+    c.circle(cx, Y + capH * 0.70f, r, WHITE, on ? 1.f : 0.3f);
   } else {
-    const char* m = "SYNCING TIME";
-    c.text((c.w - Canvas::textWidth(m, 6)) / 2, Y + DH / 2 - 21, m, 6, SOFT);
+    const char* m = "Syncing time...";
+    c.ttf(med, centerX(c, med, m, 70), Y + (int)capH / 2 - 25, m, 70, SOFT);
   }
 
   // bottom panel
-  const int PY = 436;
-  c.rect(48, PY - 22, c.w - 96, 2, WHITE, 0.10f);
+  const int PY = 405;
   if (s.status) {
-    c.text(48, PY + 40, s.status, 5, SOFT);
+    c.ttf(med, centerX(c, med, s.status, 44), PY + 60, s.status, 44, SOFT);
     return;
   }
   if (!w || !w->valid) {
-    c.text(48, PY + 40, "LOADING WEATHER...", 5, SOFT);
+    const char* m = "Loading weather...";
+    c.ttf(med, centerX(c, med, m, 44), PY + 60, m, 44, SOFT);
     return;
   }
 
-  icon(c, 140, PY + 70, 140, w->code, w->isDay);
+  // left: icon + temperature
+  icon(c, 130, PY + 85, 150, w->code, w->isDay);
+  char tmp[16];
+  snprintf(tmp, sizeof tmp, "%d\xC2\xB0", (int)lroundf(w->temp));
+  c.ttf(bold, 235, PY + 38, tmp, 140, WHITE, 1.f, -0.03f);
 
-  // temperature
-  char t[8];
-  snprintf(t, sizeof t, "%d", (int)lroundf(w->temp));
-  int tx = 250, ty = PY + 22, tdw = 60, tdh = 108, tt = 14;
-  for (const char* p = t; *p; p++) {
-    if (*p == '-') {
-      c.capsule(tx + tt / 2, ty + tdh / 2, tx + 38, ty + tdh / 2, tt / 2, WHITE);
-      tx += 38 + tt / 2 + 14;
-      continue;
-    }
-    c.digit(tx, ty, tdw, tdh, tt, *p, WHITE, 0);
-    tx += tdw + 16;
-  }
-  c.ring(tx + 8, ty + 12, 9, 5, WHITE);
-  c.text(tx + 26, ty + 2, s.imperial ? "F" : "C", 8, WHITE);
-
-  // description + details
-  const char* d = weatherLabel(w->code);
-  const int TX = 620;
-  int avail = c.w - 48 - TX;
-  int sc = 6;
-  while (sc > 2 && Canvas::textWidth(d, sc) > avail) sc--;
-  c.text(TX, PY + 8, d, sc, WHITE);
-  snprintf(buf, sizeof buf, "FEELS LIKE %d", (int)lroundf(w->feels));
-  c.text(TX, PY + 66, buf, 3, SOFT);
-  snprintf(buf, sizeof buf, "HUMIDITY %d%%", w->humidity);
-  c.text(TX, PY + 96, buf, 3, SOFT);
-  snprintf(buf, sizeof buf, "WIND %d %s", (int)lroundf(w->wind), s.imperial ? "MPH" : "KM/H");
-  c.text(TX, PY + 126, buf, 3, SOFT);
+  // right: city, condition, details
+  int tx = 570;
+  if (w->hasLocation && w->city[0]) c.ttf(med, tx, PY + 0, w->city, 32, SOFT);
+  c.ttf(bold, tx, PY + 48, weatherLabel(w->code), 50, WHITE);
+  snprintf(buf, sizeof buf, "Feels like %d\xC2\xB0", (int)lroundf(w->feels));
+  c.ttf(med, tx, PY + 112, buf, 28, SOFT);
+  snprintf(buf, sizeof buf, "Humidity %d%%  \xC2\xB7  Wind %d %s", w->humidity, (int)lroundf(w->wind),
+           s.imperial ? "mph" : "km/h");
+  c.ttf(med, tx, PY + 148, buf, 28, SOFT);
 }

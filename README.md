@@ -8,7 +8,7 @@ Big clock + local weather for the **Waveshare ESP32-S3-Touch-LCD-7B** (1024×600
 - Location: guessed from your public IP (`ipwho.is`), or fixed in `secrets.h`.
 - Weather: [Open-Meteo](https://open-meteo.com) (no API key) — icon, temperature, condition, feels-like, humidity, wind.
 - Background colour changes with the weather and day/night.
-- No UI library: a tiny anti-aliased renderer (`src/gfx.*`) draws 7-segment digits, text and icons straight into a PSRAM framebuffer.
+- No UI library: a small anti-aliased renderer (`src/gfx.*`, TrueType text via stb_truetype with the Poppins font, SIL OFL) draws straight into a PSRAM framebuffer.
 
 ## Build & flash
 
@@ -21,7 +21,7 @@ Big clock + local weather for the **Waveshare ESP32-S3-Touch-LCD-7B** (1024×600
 
 ```
 mkdir -p host/out
-g++ -O2 -std=c++17 -Isrc host/preview.cpp src/gfx.cpp src/render.cpp -o host/out/preview
+g++ -O2 -std=c++17 -Isrc host/preview.cpp src/gfx.cpp src/render.cpp src/font_bold.cpp src/font_medium.cpp -o host/out/preview
 ./host/out/preview host/out   # writes .ppm screenshots for several weather types
 ```
 

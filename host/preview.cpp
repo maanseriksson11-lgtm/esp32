@@ -21,14 +21,14 @@ int main(int argc, char** argv) {
   std::vector<uint16_t> buf(1024 * 600);
   Canvas c{buf.data(), 1024, 600};
   struct Case { const char* name; int code; bool day; float t; const char* city; int h, m, s; } cases[] = {
-    {"clear_day", 0, true, 21.4f, "STOCKHOLM", 14, 37, 20},
-    {"clear_night", 0, false, -3.2f, "GOT\2EBORG", 23, 5, 3},
-    {"partly", 2, true, 12.0f, "OSLO", 8, 59, 41},
-    {"cloudy", 3, true, 9.0f, "MALM\2O", 12, 0, 1},
-    {"fog", 45, true, 3.0f, "LONDON", 7, 21, 30},
-    {"rain", 63, true, 14.0f, "BERGEN", 18, 42, 12},
-    {"snow", 75, false, -12.0f, "KIRUNA", 1, 15, 58},
-    {"storm", 95, true, 28.0f, "ROME", 16, 48, 33},
+    {"clear_day", 0, true, 21.4f, "Stockholm", 14, 37, 20},
+    {"clear_night", 0, false, -3.2f, "Göteborg", 23, 5, 3},
+    {"partly", 2, true, 12.0f, "Oslo", 8, 59, 41},
+    {"cloudy", 3, true, 9.0f, "Malmö", 12, 0, 1},
+    {"fog", 45, true, 3.0f, "London", 7, 21, 30},
+    {"rain", 63, true, 14.0f, "Bergen", 18, 42, 12},
+    {"snow", 75, false, -12.0f, "Kiruna", 1, 15, 58},
+    {"storm", 95, true, 28.0f, "Rome", 16, 48, 33},
   };
   for (auto& k : cases) {
     Weather w; w.valid = true; w.hasLocation = true; w.code = k.code; w.isDay = k.day; w.temp = k.t;
@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
     char path[256]; snprintf(path, sizeof path, "%s/%s.ppm", dir, k.name);
     save(c, path);
   }
-  Weather none; RenderState s; s.status = "CONNECTING TO WIFI..."; s.weather = &none; renderClock(c, s);
+  Weather none; RenderState s; s.status = "Connecting to WiFi..."; s.weather = &none; renderClock(c, s);
   char path[256]; snprintf(path, sizeof path, "%s/status.ppm", dir); save(c, path);
   return 0;
 }
