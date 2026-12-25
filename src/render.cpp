@@ -109,7 +109,27 @@ static void moon(Canvas& c, float x, float y, float s, float phase) {
   const float R = 30 * s;
   float ct = cosf(2 * PI_F * phase);
   bool waxing = phase < 0.5f;
-  c.circle(x, y, R + 3.2f * s, OUTLINE, 0.6f);  // sticker outline like the other icons
+  // how much of the moon is lit at an offset from its centre (disc edge x phase terminator), 0..1
+  auto litCov = [&](float dx, float dy) {
+    float disc = fminf(fmaxf(R - sqrtf(dx * dx + dy * dy) + 0.5f, 0.f), 1.f);
+    if (disc <= 0) return 0.f;
+    float ny = dy / R, nx = dx / R;
+    float xt = ct * sqrtf(fmaxf(1 - ny * ny, 0.f));
+    float edge = waxing ? (nx - xt) : (-nx - xt);
+    return disc * fminf(fmaxf(edge * R * 0.5f + 0.5f, 0.f), 1.f);
+  };
+  {  // sticker outline that hugs only the lit part: the lit shape grown by ~3 px
+    const float G = 3.2f * s;
+    for (int py = (int)(y - R - 6); py <= (int)(y + R + 6); py++)
+      for (int px = (int)(x - R - 6); px <= (int)(x + R + 6); px++) {
+        float dx = px + 0.5f - x, dy = py + 0.5f - y, m = litCov(dx, dy);
+        for (int k = 0; k < 12 && m < 1.f; k++) {
+          float an = k * PI_F / 6.f;
+          m = fmaxf(m, litCov(dx + cosf(an) * G, dy + sinf(an) * G));
+        }
+        if (m > 0) c.blend(px, py, OUTLINE, 0.6f * m);
+      }
+  }
   static const float CR[6][3] = {{-0.30f, -0.28f, 0.20f}, {0.30f, 0.06f, 0.27f}, {-0.14f, 0.42f, 0.15f}, {0.44f, -0.42f, 0.11f}, {-0.52f, 0.12f, 0.10f}, {0.08f, -0.55f, 0.09f}};
   for (int py = (int)(y - R - 2); py <= (int)(y + R + 2); py++)
     for (int px = (int)(x - R - 2); px <= (int)(x + R + 2); px++) {
@@ -131,7 +151,9 @@ static void moon(Canvas& c, float x, float y, float s, float phase) {
           if (d > 0.7f && cdx + cdy > 0) col = Canvas::mix(col, 0xFFFFFF, 0.25f * lit);  // lit rim, lower right
         }
       }
-      c.blend(px, py, col, disc * (0.22f + 0.78f * lit));
+      c.blend(px, py, col, disc * (0.30f + 0.70f * lit));  // dark side stays faintly visible (earthshine)
+      float rim = fmaxf(0.f, 1.f - fabsf(sqrtf(dx * dx + dy * dy) - R + 1.0f) / 1.3f);  // thin ring marks the unlit edge
+      if (rim > 0) c.blend(px, py, 0x8FA0C8, 0.35f * rim * (1.f - lit));
     }
 }
 
