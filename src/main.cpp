@@ -351,7 +351,7 @@ void loop() {
   if (!wifiOk) s.status = "Connecting to WiFi...";
 
   // 1) base layer (sky, sun/moon, date, glass panel): about once a minute, or when something changes
-  int wk = (w.valid ? 1 : 0) | (w.code << 1) | (w.isDay ? 1 << 8 : 0) | ((int)lroundf(w.temp) + 100) << 9 | (s.saver ? 1 << 20 : 0);
+  int wk = (w.valid ? 1 : 0) | (w.code << 1) | (renderIsDay(s) ? 1 << 8 : 0) | ((int)lroundf(w.temp) + 100) << 9 | (s.saver ? 1 << 20 : 0);
   bool due = !baseValid;
   if (haveTime && tm_.tm_min != baseMin && tm_.tm_sec >= 20) due = true;  // mid-minute, away from the slide
   if (wk != weatherKey || wifiOk != lastWifiOk) due = true;
@@ -367,9 +367,10 @@ void loop() {
     lastWifiOk = wifiOk;
     FxKind k = (w.valid && !s.status) ? fxKindOf(w.code) : FX_NONE;
     bool heavy = w.code == 65 || w.code == 75 || w.code == 82;
-    if (k != fxKind || w.isDay != fxDay || heavy != fxHeavy) {
-      fxKind = k; fxDay = w.isDay; fxHeavy = heavy;
-      fx.configure(k, w.isDay, heavy);
+    bool dayNow = renderIsDay(s);
+    if (k != fxKind || dayNow != fxDay || heavy != fxHeavy) {
+      fxKind = k; fxDay = dayNow; fxHeavy = heavy;
+      fx.configure(k, dayNow, heavy);
     }
   }
 

@@ -150,6 +150,7 @@ void Canvas::frost(float x, float y, float rw, float rh, float r, uint32_t tint,
 }
 
 int Canvas::dimQ = 256;
+int Canvas::textDimQ = 0;
 float Canvas::grain = 0;
 
 void Canvas::blend(int x, int y, uint32_t rgb, float a) {
@@ -405,6 +406,9 @@ int Canvas::ttfWidth(Font* f, const char* s, float em, float track) {
 
 // y = top of capital letters; text is positioned on the baseline below that.
 int Canvas::ttf(Font* f, int x, int y, const char* s, float em, uint32_t rgb, float a, float track) {
+  struct DimScope {  // small text may stay brighter than the rest at night
+    int saved; DimScope(float e) : saved(dimQ) { if (e <= 30.f && textDimQ > dimQ) dimQ = textDimQ; } ~DimScope() { dimQ = saved; }
+  } dimScope(em);
   float base = y + capHeight(f, em);
   float pen = x;
   while (*s) {

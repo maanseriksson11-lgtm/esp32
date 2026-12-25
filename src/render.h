@@ -32,3 +32,6 @@ void renderBase(Canvas& c, const RenderState& s);
 void renderTime(Canvas& c, const RenderState& s);
 bool skySettled();  // false while the sky colours are still easing towards their target
 void renderClock(Canvas& c, const RenderState& s);  // both layers
+
+// True from sunrise until just after sunset (decided from the clock, not from the last weather fetch).
+bool renderIsDay(const RenderState& s);
