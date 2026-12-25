@@ -319,21 +319,28 @@ void renderBase(Canvas& c, const RenderState& s) {
     return;
   }
 
-  // left: icon + temperature
-  icon(c, 130, PY + 85, 150, w->code, w->isDay);
+  // city: centred at the top of the panel
+  if (w->hasLocation && w->city[0]) c.ttf(med, centerX(c, med, w->city, 30), PY - 4, w->city, 30, SOFT);
+
+  // left: icon + temperature (kept well inside the panel edge)
+  icon(c, 152, PY + 88, 150, w->code, w->isDay);
   char tmp[16];
   snprintf(tmp, sizeof tmp, "%d\xC2\xB0", (int)lroundf(w->temp));
-  c.ttf(bold, 235, PY + 38, tmp, 140, WHITE, 1.f, -0.03f);
+  c.ttf(bold, 252, PY + 40, tmp, 140, WHITE, 1.f, -0.03f);
 
-  // right: city, condition, details
-  int tx = 570;
-  if (w->hasLocation && w->city[0]) c.ttf(med, tx, PY + 0, w->city, 32, SOFT);
-  c.ttf(bold, tx, PY + 48, weatherLabel(w->code), 50, WHITE);
+  // right: condition + details, left-aligned at the same x and shrunk to keep a safe margin
+  const int tx = 548, maxw = 930 - tx;
+  const char* label = weatherLabel(w->code);
+  float lem = 50;
+  while (lem > 34 && Canvas::ttfWidth(bold, label, lem) > maxw) lem -= 2;
+  c.ttf(bold, tx, PY + 40, label, lem, WHITE);
   snprintf(buf, sizeof buf, "Feels like %d\xC2\xB0", (int)lroundf(w->feels));
-  c.ttf(med, tx, PY + 112, buf, 28, SOFT);
+  c.ttf(med, tx, PY + 98, buf, 26, SOFT);
   snprintf(buf, sizeof buf, "Humidity %d%%  \xC2\xB7  Wind %d %s", w->humidity, (int)lroundf(w->wind),
            s.imperial ? "mph" : "km/h");
-  c.ttf(med, tx, PY + 148, buf, 28, SOFT);
+  float dem = 26;
+  while (dem > 20 && Canvas::ttfWidth(med, buf, dem) > maxw) dem -= 1;
+  c.ttf(med, tx, PY + 134, buf, dem, SOFT);
 }
 
 static float easeOut(float t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return 1 - (1 - t) * (1 - t) * (1 - t); }
