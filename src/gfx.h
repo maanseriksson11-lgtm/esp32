@@ -31,5 +31,5 @@ struct Canvas {
   static float capHeight(Font* f, float em);
 };
 
-Font* fontBold();    // Poppins SemiBold
+Font* fontBold();    // Poppins Light
 Font* fontMedium();  // Poppins Medium

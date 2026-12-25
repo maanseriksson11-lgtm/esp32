@@ -152,7 +152,7 @@ void renderClock(Canvas& c, const RenderState& s) {
       float adv = Canvas::advance(bold, ch[0], EM);
       c.ttf(bold, (int)(px + (cell - adv) / 2 + EM * 0.02f), Y, ch, EM, WHITE);
     }
-    float cx = x + 2 * cell + colonW / 2, r = EM * 0.045f;
+    float cx = x + 2 * cell + colonW / 2, r = EM * 0.032f;
     bool on = (s.sec % 2) == 0;
     c.circle(cx, Y + capH * 0.30f, r, WHITE, on ? 1.f : 0.3f);
     c.circle(cx, Y + capH * 0.70f, r, WHITE, on ? 1.f : 0.3f);
