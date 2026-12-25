@@ -62,6 +62,15 @@ void Canvas::circle(float cx, float cy, float r, uint32_t rgb, float a) {
     }
 }
 
+void Canvas::roundRect(float x, float y, float rw, float rh, float r, uint32_t rgb, float a) {
+  float cx = x + rw / 2, cy = y + rh / 2, hx = rw / 2 - r, hy = rh / 2 - r;
+  for (int py = (int)floorf(y) - 1; py <= (int)ceilf(y + rh) + 1; py++)
+    for (int px_ = (int)floorf(x) - 1; px_ <= (int)ceilf(x + rw) + 1; px_++) {
+      float dx = fmaxf(fabsf(px_ + 0.5f - cx) - hx, 0), dy = fmaxf(fabsf(py + 0.5f - cy) - hy, 0);
+      blend(px_, py, rgb, a * clamp01(r - sqrtf(dx * dx + dy * dy) + 0.5f));
+    }
+}
+
 void Canvas::ring(float cx, float cy, float r, float thick, uint32_t rgb, float a) {
   float ro = r + thick / 2, ri = r - thick / 2;
   int x0 = (int)floorf(cx - ro - 1), x1 = (int)ceilf(cx + ro + 1);
