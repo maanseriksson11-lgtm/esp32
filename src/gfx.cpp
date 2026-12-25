@@ -150,6 +150,7 @@ void Canvas::frost(float x, float y, float rw, float rh, float r, uint32_t tint,
 }
 
 int Canvas::dimQ = 256;
+float Canvas::grain = 0;
 
 void Canvas::blend(int x, int y, uint32_t rgb, float a) {
   if (x < clipX0 || y < clipY0 || x >= clipX1 || y >= clipY1 || x < 0 || y < 0 || x >= w || y >= h || a <= 0.003f) return;
@@ -162,6 +163,22 @@ void Canvas::blend(int x, int y, uint32_t rgb, float a) {
   int g = (int)(dg + (((int)((rgb >> 8) & 255) - dg) * a));
   int b = (int)(db + (((int)(rgb & 255) - db) * a));
   *p = packRaw(((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b);
+}
+
+void Canvas::desaturate(int x0, int y0, int rw, int rh, float amount, uint32_t tint, float tintAmt) {
+  for (int y = y0; y < y0 + rh; y++)
+    for (int x = x0; x < x0 + rw; x++) {
+      if (x < clipX0 || y < clipY0 || x >= clipX1 || y >= clipY1 || x < 0 || y < 0 || x >= w || y >= h) continue;
+      uint16_t* p = px + (size_t)y * w + x;
+      uint16_t d = *p;
+      float r = (d >> 8) & 0xF8, g = (d >> 3) & 0xFC, b = (d << 3) & 0xF8;
+      float lum = 0.3f * r + 0.59f * g + 0.11f * b;
+      float tr = (tint >> 16) & 255, tg = (tint >> 8) & 255, tb = tint & 255, tl = (0.3f * tr + 0.59f * tg + 0.11f * tb) + 1.f;
+      float k = lum / tl;  // tinted grey keeps the pixel's brightness
+      float gr = tr * k * tintAmt + lum * (1 - tintAmt), gg = tg * k * tintAmt + lum * (1 - tintAmt), gb = tb * k * tintAmt + lum * (1 - tintAmt);
+      int nr = (int)(r + (gr - r) * amount), ng = (int)(g + (gg - g) * amount), nb = (int)(b + (gb - b) * amount);
+      *p = packRaw((uint32_t)(nr < 0 ? 0 : nr > 255 ? 255 : nr) << 16 | (uint32_t)(ng < 0 ? 0 : ng > 255 ? 255 : ng) << 8 | (uint32_t)(nb < 0 ? 0 : nb > 255 ? 255 : nb));
+    }
 }
 
 void Canvas::rect(int x, int y, int rw, int rh, uint32_t rgb, float a) {
@@ -210,6 +227,7 @@ void Canvas::roundRectV(float x, float y, float rw, float rh, float r, uint32_t 
       float cov = clamp01(r - sqrtf(dx * dx + dy * dy) + 0.5f);
       if (cov <= 0.003f) continue;
       float d = (bayer[py & 3][px_ & 3] + 0.5f) / 16.f - 0.5f;  // dither hides banding on RGB565
+      if (grain > 0) { uint32_t hsh = (uint32_t)px_ * 73856093u ^ (uint32_t)py * 19349663u; hsh ^= hsh >> 13; hsh *= 0x5bd1e995u; hsh ^= hsh >> 15; d += ((hsh & 255) / 255.f - 0.5f) * grain; }
       blend(px_, py, packRgb((int)(fr + d * 8 + 0.5f), (int)(fg + d * 4 + 0.5f), (int)(fb + d * 8 + 0.5f)), cov);
     }
   }
@@ -286,7 +304,7 @@ void Canvas::crescent(float cx, float cy, float r, float cdx, float cdy, float c
 
 // ---- TrueType text (stb_truetype) ---------------------------------------------------------------
 struct Font { stbtt_fontinfo info; };
-static Font F_BOLD, F_MED, F_HAND;
+static Font F_BOLD, F_MED, F_HAND, F_HEAVY;
 static bool fontsReady = false;
 
 static void initFonts() {
@@ -294,11 +312,13 @@ static void initFonts() {
   stbtt_InitFont(&F_BOLD.info, font_bold, 0);
   stbtt_InitFont(&F_MED.info, font_medium, 0);
   stbtt_InitFont(&F_HAND.info, font_hand, 0);
+  stbtt_InitFont(&F_HEAVY.info, font_heavy, 0);
   fontsReady = true;
 }
 Font* fontBold() { initFonts(); return &F_BOLD; }
 Font* fontMedium() { initFonts(); return &F_MED; }
 Font* fontHand() { initFonts(); return &F_HAND; }
+Font* fontHeavy() { initFonts(); return &F_HEAVY; }
 
 // Small glyph-bitmap cache: the same big digits are redrawn every second.
 struct CacheEntry { const Font* f; int cp; float em; unsigned char* bmp; bool used; int w, h, ox, oy; };

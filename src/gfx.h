@@ -14,6 +14,7 @@ struct Canvas {
 
   // Global brightness 0..256 applied to every colour written (night dimming; the backlight is only on/off).
   static int dimQ;
+  static float grain;  // film-grain amount used by roundRectV (0 = off)
   static uint32_t dimRgb(uint32_t rgb) {
     if (dimQ >= 256) return rgb;
     return ((((rgb >> 16) & 255) * dimQ >> 8) << 16) | ((((rgb >> 8) & 255) * dimQ >> 8) << 8) | ((rgb & 255) * dimQ >> 8);
@@ -32,6 +33,8 @@ struct Canvas {
   // Frosted glass: blur what is already in the rounded rect, then tint it.
   void frost(float x, float y, float w, float h, float r, uint32_t tint, float tintA);
   void blend(int x, int y, uint32_t rgb, float a);
+  // Pull the colours inside a rect towards grey (amount 0..1), tinted by `tint` at tintAmt.
+  void desaturate(int x, int y, int w, int h, float amount, uint32_t tint, float tintAmt);
   void rect(int x, int y, int w, int h, uint32_t rgb, float a = 1.f);
   void circle(float cx, float cy, float r, uint32_t rgb, float a = 1.f);
   // Soft glow just outside a rounded rect (nothing is drawn inside it): quadratic falloff over `spread` px.
@@ -54,4 +57,5 @@ struct Canvas {
 
 Font* fontBold();    // Poppins SemiBold
 Font* fontMedium();  // Poppins Medium
-Font* fontHand();    // Sacramento (flowing script)
+Font* fontHand();    // Instrument Serif Italic (greeting)
+Font* fontHeavy();   // Poppins ExtraBold, digits and punctuation only
