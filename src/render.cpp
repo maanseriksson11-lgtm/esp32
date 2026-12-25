@@ -223,9 +223,9 @@ static TimeGeom timeGeom(Canvas& c, bool saver) {
   };
   float cell, colonW;
   float w100 = measure(100, cell, colonW);
-  float availW = saver ? (float)(c.w - 2 * 90) : (float)(TILE_TIME.w - 2 * PAD);
+  float availW = saver ? (float)(c.w - 2 * 90) : (float)(TILE_TIME.w - 16);
   float em = 100 * availW / w100;
-  if (em > (saver ? 420.f : 250.f)) em = saver ? 420.f : 250.f;
+  if (em > (saver ? 420.f : 300.f)) em = saver ? 420.f : 300.f;
   TimeGeom g;
   g.em = em;
   float total = measure(em, g.cell, g.colonW);
@@ -233,8 +233,8 @@ static TimeGeom timeGeom(Canvas& c, bool saver) {
     g.x0 = (c.w - total) / 2.f - em * 0.03f;
     g.Y = (int)((c.h - Canvas::capHeight(bold, em)) / 2.f);
   } else {
-    g.x0 = TILE_TIME.x + PAD - em * 0.05f;  // optical alignment with the greeting
-    g.Y = TILE_TIME.y + 114;
+    g.x0 = TILE_TIME.x + 10 - em * 0.05f;  // optical alignment with the greeting (no box: sits straight on the page)
+    g.Y = TILE_TIME.y + 118;
   }
   return g;
 }
@@ -303,37 +303,35 @@ void renderBase(Canvas& c, const RenderState& s) {
 
   // ---- raised tiles: glows first (so they sit behind everything), then the tile bodies
   const int RY = 384, RH = 184;
-  const int WID[4] = {384, 164, 164, 200};  // forecast, humidity, wind, sun
-  Rect stats[4];
-  for (int i = 0, x = 32; i < 4; i++) { stats[i] = Rect{x, RY, WID[i], RH}; x += WID[i] + 16; }
-  // raised tiles: soft dark shadow underneath, lighter tile body fading slightly darker towards the bottom
-  Rect all[6] = {TILE_TIME, TILE_WEATHER, stats[0], stats[1], stats[2], stats[3]};
+  // bottom row: forecast | humidity + wind share one box | sun (wide, big arc)
+  const Rect FC{32, RY, 384, RH}, HW{432, RY, 190, RH}, SUN{638, RY, 354, RH};
+  Rect all[4] = {TILE_WEATHER, FC, HW, SUN};  // the clock has no box: it sits straight on the page
   uint32_t wbase = Canvas::mix(TILE, acc, 0.30f);
-  for (int i = 0; i < 6; i++) { const Rect& r = all[i]; c.glow((float)r.x, (float)r.y + 12, (float)r.w, (float)r.h, TILE_R, 34, 0x000000, 0.85f); }
+  for (int i = 0; i < 4; i++) { const Rect& r = all[i]; c.glow((float)r.x, (float)r.y + 12, (float)r.w, (float)r.h, TILE_R, 34, 0x000000, 0.85f); }
   Canvas::grain = 1.1f;  // fine film grain on the tile surfaces
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < 4; i++) {
     const Rect& r = all[i];
-    uint32_t base = i == 1 ? wbase : Canvas::mix(0x242424, acc, 0.025f);
+    uint32_t base = i == 0 ? wbase : Canvas::mix(0x242424, acc, 0.025f);
     if (moment) base = Canvas::mix(base, 0xFF7A33, 0.10f);
     c.roundRectV((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, Canvas::mix(base, 0xFFFFFF, 0.05f), Canvas::mix(base, 0x000000, 0.12f));
   }
   Canvas::grain = 0;
 
   // ---- time tile: city + date on top, big time, progress bar (drawn by renderTime)
-  int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 18;
-  const int rightX = TILE_TIME.x + TILE_TIME.w - 26;  // same 26 px inset as the greeting
+  int tx = TILE_TIME.x + 8, ty = TILE_TIME.y;
+  const int rightX = TILE_TIME.x + TILE_TIME.w - 8;
   if (s.hasTime) {
     const char* greet = s.hour < 5 ? "Good night" : (s.hour < 12 ? "Good morning" : (s.hour < 18 ? "Good afternoon" : (s.hour < 22 ? "Good evening" : "Good night")));
     // big flowing script greeting on the left (white)
     if (moment) { greet = moment == 1 ? "Sunrise" : "Sunset"; }
-    c.ttf(hand, tx - 9, ty + 10, greet, GEM, moment ? 0xFFC58A : WHITE);
+    c.ttf(hand, tx - 3, ty + 14, greet, GEM, moment ? 0xFFC58A : WHITE);
     // city (with accent dot) and short date, right-aligned in two lines
     snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
-    c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 40, buf, 22, GREY);
+    c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 46, buf, 22, GREY);
     if (valid && w->hasLocation && w->city[0]) {
       int cw = Canvas::ttfWidth(bold, w->city, 24);
-      c.ttf(bold, rightX - cw, ty + 8, w->city, 24, WHITE);
-      c.circle(rightX - cw - 16, ty + 18, 5.5f, acc);
+      c.ttf(bold, rightX - cw, ty + 14, w->city, 24, WHITE);
+      c.circle(rightX - cw - 16, ty + 24, 5.5f, acc);
     }
   } else {
     c.ttf(bold, tx, TILE_TIME.y + 130, "Syncing time...", 54, GREY);
@@ -379,79 +377,90 @@ void renderBase(Canvas& c, const RenderState& s) {
     c.ttf(heavy, wx - 4, TILE_WEATHER.y + TILE_WEATHER.h - 100 - (int)Canvas::capHeight(bold, em), buf, em, WHITE, 1.f, -0.03f);
   }
 
-  // ---- bottom row: forecast, humidity, wind, sun
+  // ---- bottom row
   const uint32_t HUMC = Canvas::mix(acc, 0xFFFFFF, 0.25f), SUNC = HUMC;
-  const float VEM = 54;
-  const int VY = RH - 50;  // value baseline offset from tile top (leaves room for bars)
-  auto vtop = [&](const Rect& r, float em) { return r.y + VY - (int)Canvas::capHeight(bold, em); };
-  for (int i = 0; i < 4; i++) {
-    const Rect& r = stats[i];
-    const char* label = i == 0 ? "FORECAST" : (i == 1 ? "HUMIDITY" : (i == 2 ? "WIND" : "SUN"));
-    if (i) c.ttf(med, r.x + 24, r.y + 25, label, 20, 0x8E8E8E, 1.f, 0.08f);
-    if (!valid) { if (i) c.ttf(bold, r.x + 24, vtop(r, VEM), "-", VEM, DIM); continue; }
-    if (i == 0) {
-      // five columns: weekday, icon, high, low; today gets a soft pill
-      int n = w->fcount < 5 ? w->fcount : 5;
-      float colW = (r.w - 24) / 5.f;
-      for (int d = 0; d < n; d++) {
-        float cx = r.x + 12 + colW * (d + 0.5f);
-        if (d == 0) c.roundRect(cx - colW / 2 + 3, r.y + 14, colW - 6, r.h - 28, 18, 0xFFFFFF, 0.07f);
-        c.ttf(med, (int)(cx - Canvas::ttfWidth(med, d == 0 ? "Today" : DAYS3[(s.wday + d) % 7], 17) / 2.f), r.y + 28,
-              d == 0 ? "Today" : DAYS3[(s.wday + d) % 7], 17, d == 0 ? WHITE : GREY);
-        icon(c, cx, r.y + 84, 52, w->fday[d].code, true, 0.5f);
-        c.desaturate((int)cx - 30, r.y + 52, 60, 60, 0.78f, Canvas::mix(acc, 0xFFFFFF, 0.55f), 0.6f);
-        snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->fday[d].hi));
-        c.ttf(heavy, (int)(cx - Canvas::ttfWidth(heavy, buf, 24) / 2.f), r.y + 118, buf, 24, WHITE);
-        snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->fday[d].lo));
-        c.ttf(med, (int)(cx - Canvas::ttfWidth(med, buf, 20) / 2.f), r.y + 150, buf, 20, GREY);
-      }
-    } else if (i == 1) {
+  const uint32_t LAB = 0x8E8E8E;
+  // forecast: five columns (weekday, icon, high, low); today gets a soft pill
+  if (valid) {
+    const Rect& r = FC;
+    int n = w->fcount < 5 ? w->fcount : 5;
+    float colW = (r.w - 24) / 5.f;
+    for (int d = 0; d < n; d++) {
+      float cx = r.x + 12 + colW * (d + 0.5f);
+      if (d == 0) c.roundRect(cx - colW / 2 + 3, r.y + 14, colW - 6, r.h - 28, 18, 0xFFFFFF, 0.07f);
+      c.ttf(med, (int)(cx - Canvas::ttfWidth(med, d == 0 ? "Today" : DAYS3[(s.wday + d) % 7], 17) / 2.f), r.y + 28,
+            d == 0 ? "Today" : DAYS3[(s.wday + d) % 7], 17, d == 0 ? WHITE : GREY);
+      icon(c, cx, r.y + 84, 52, w->fday[d].code, true, 0.5f);
+      c.desaturate((int)cx - 30, r.y + 52, 60, 60, 0.78f, Canvas::mix(acc, 0xFFFFFF, 0.55f), 0.6f);
+      snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->fday[d].hi));
+      c.ttf(heavy, (int)(cx - Canvas::ttfWidth(heavy, buf, 24) / 2.f), r.y + 118, buf, 24, WHITE);
+      snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->fday[d].lo));
+      c.ttf(med, (int)(cx - Canvas::ttfWidth(med, buf, 20) / 2.f), r.y + 150, buf, 20, GREY);
+    }
+  }
+
+  // humidity (top half) and wind (bottom half) share one box
+  {
+    const Rect& r = HW;
+    c.rect(r.x + 22, r.y + r.h / 2, r.w - 44, 1, 0xFFFFFF, 0.10f);
+    c.ttf(med, r.x + 22, r.y + 20, "HUMIDITY", 17, LAB, 1.f, 0.08f);
+    c.ttf(med, r.x + 22, r.y + r.h / 2 + 18, "WIND", 17, LAB, 1.f, 0.08f);
+    if (valid) {
+      const float VE = 40;
+      int capV = (int)Canvas::capHeight(heavy, VE);
       snprintf(buf, sizeof buf, "%d", w->humidity);
-      float em = VEM;
-      while (em > 30 && Canvas::ttfWidth(heavy, buf, em, -0.02f) + em * 0.55f > r.w - 40) em -= 2;
-      int bw = c.ttf(heavy, r.x + 24, vtop(r, em), buf, em, WHITE, 1.f, -0.02f);
-      c.ttf(bold, r.x + 24 + bw + 3, vtop(r, em) + (int)(Canvas::capHeight(bold, em) - Canvas::capHeight(bold, em * 0.5f)), "%", em * 0.5f, HUMC);
-      float bx0 = r.x + 24, bx1 = r.x + r.w - 24, by = r.y + RH - 28;
-      c.capsule(bx0, by, bx1, by, 3, 0x3A3A3A);
+      int vy = r.y + 44;
+      int bw = c.ttf(heavy, r.x + 22, vy, buf, VE, WHITE, 1.f, -0.02f);
+      c.ttf(bold, r.x + 22 + bw + 3, vy + capV - (int)Canvas::capHeight(bold, 20), "%", 20, HUMC);
+      float bx0 = r.x + 22, bx1 = r.x + r.w - 22, by = r.y + r.h / 2 - 9;
+      c.capsule(bx0, by, bx1, by, 2.5f, 0x3A3A3A);
       float f = fminf(fmaxf(w->humidity / 100.f, 0.f), 1.f);
-      if (f > 0.02f) c.capsule(bx0, by, bx0 + (bx1 - bx0) * f, by, 3, HUMC);
-    } else if (i == 2) {
-      c.ttf(med, r.x + 24 + Canvas::ttfWidth(med, label, 20, 0.08f) + 10, r.y + 25, s.imperial ? "mph" : "km/h", 20, 0x8E8E8E);
+      if (f > 0.02f) c.capsule(bx0, by, bx0 + (bx1 - bx0) * f, by, 2.5f, HUMC);
+      c.ttf(med, r.x + 22 + Canvas::ttfWidth(med, "WIND", 17, 0.08f) + 8, r.y + r.h / 2 + 18, s.imperial ? "mph" : "km/h", 17, LAB);
       snprintf(buf, sizeof buf, "%d", (int)lroundf(w->wind));
-      float em = VEM;
-      while (em > 30 && Canvas::ttfWidth(heavy, buf, em, -0.02f) > r.w - 48) em -= 2;
-      c.ttf(heavy, r.x + 24, vtop(r, em) + 8, buf, em, WHITE, 1.f, -0.02f);
+      int wy2 = r.y + r.h / 2 + 46;
+      c.ttf(heavy, r.x + 22, wy2, buf, VE, WHITE, 1.f, -0.02f);
       // compass: arrow points the way the wind is blowing (it is reported as the direction it comes FROM)
-      float cx = r.x + r.w - 48, cy = r.y + 68, R = 26;
+      float cx = r.x + r.w - 44, cy = wy2 + capV / 2.f, R = 21;
       c.ring(cx, cy, R, 2.f, 0x4A4A4A);
       float a = (w->windDir + 180) * 3.14159265f / 180.f, dx = sinf(a), dy = -cosf(a);
-      float tipx = cx + dx * (R - 4), tipy = cy + dy * (R - 4), tailx = cx - dx * (R - 8), taily = cy - dy * (R - 8);
-      c.capsule(tailx, taily, cx + dx * 4, cy + dy * 4, 2.2f, 0xFFFFFF);
-      c.triangle(tipx, tipy, cx + dx * 4 - dy * 8, cy + dy * 4 + dx * 8, cx + dx * 4 + dy * 8, cy + dy * 4 - dx * 8, 0xFFFFFF);
+      float tipx = cx + dx * (R - 3), tipy = cy + dy * (R - 3), tailx = cx - dx * (R - 7), taily = cy - dy * (R - 7);
+      c.capsule(tailx, taily, cx + dx * 3, cy + dy * 3, 2.0f, 0xFFFFFF);
+      c.triangle(tipx, tipy, cx + dx * 3 - dy * 7, cy + dy * 3 + dx * 7, cx + dx * 3 + dy * 7, cy + dy * 3 - dx * 7, 0xFFFFFF);
     } else {
-      // sun arc from sunrise to sunset with the sun dot at its current position
+      c.ttf(bold, r.x + 22, r.y + 46, "-", 40, DIM);
+      c.ttf(bold, r.x + 22, r.y + r.h / 2 + 46, "-", 40, DIM);
+    }
+  }
+
+  // sun: wide box with a big arc from sunrise to sunset
+  {
+    const Rect& r = SUN;
+    c.ttf(med, r.x + 24, r.y + 22, "SUN", 17, LAB, 1.f, 0.08f);
+    if (valid) {
       char t1[8], t2[8];
       fmtMinutes(t1, sizeof t1, w->sunrise);
       fmtMinutes(t2, sizeof t2, w->sunset);
-      float cx = r.x + r.w / 2.f, base = r.y + 106, R = 58;
+      float cx = r.x + r.w / 2.f, base = r.y + 136, R = 128, SY = 0.80f;
       float f = -1;
       int n = nowMin(s);
       if (n >= 0 && w->sunrise >= 0 && w->sunset > w->sunrise) f = (float)(n - w->sunrise) / (w->sunset - w->sunrise);
-      const int SEG = 36;
+      const int SEG = 84;
       for (int k = 0; k <= SEG; k++) {
         float t = (float)k / SEG, ang = 3.14159265f * (1 - t);
         bool past = f >= 0 && t <= f;
-        c.circle(cx + cosf(ang) * R, base - sinf(ang) * R * 0.95f, past ? 2.4f : 1.8f, past ? SUNC : 0x4A4A4A);
+        c.circle(cx + cosf(ang) * R, base - sinf(ang) * R * SY, past ? 3.4f : 2.4f, past ? SUNC : 0x4A4A4A);
       }
-      c.capsule(cx - R - 10, base, cx + R + 10, base, 1.2f, 0x3A3A3A);
+      c.capsule(cx - R - 14, base, cx + R + 14, base, 1.3f, 0x3A3A3A);
       if (f >= 0 && f <= 1) {
-        float ang = 3.14159265f * (1 - f), sx = cx + cosf(ang) * R, sy = base - sinf(ang) * R * 0.95f;
-        c.circle(sx, sy, 11, SUNC, 0.25f);
-        c.circle(sx, sy, 6.5f, SUNC);
+        float ang = 3.14159265f * (1 - f), sx = cx + cosf(ang) * R, sy = base - sinf(ang) * R * SY;
+        c.circle(sx, sy, 17, SUNC, 0.22f);
+        c.circle(sx, sy, 10, SUNC);
+        c.circle(sx - 3, sy - 3, 3.5f, 0xFFFFFF, 0.5f);
       }
-      int ty = r.y + RH - 28 - (int)Canvas::capHeight(bold, 22);
-      c.ttf(bold, r.x + 24, ty, t1, 22, WHITE);
-      c.ttf(bold, r.x + r.w - 24 - Canvas::ttfWidth(bold, t2, 22), ty, t2, 22, WHITE);
+      int ty2 = r.y + r.h - 22 - (int)Canvas::capHeight(bold, 22);
+      c.ttf(bold, (int)(cx - R - Canvas::ttfWidth(bold, t1, 22) / 2.f), ty2, t1, 22, WHITE);
+      c.ttf(bold, (int)(cx + R - Canvas::ttfWidth(bold, t2, 22) / 2.f), ty2, t2, 22, WHITE);
     }
   }
 }
@@ -506,7 +515,7 @@ void renderTime(Canvas& c, const RenderState& s) {
 
   if (s.saver) return;
   // thin progress bar for the current minute
-  float bx0 = TILE_TIME.x + PAD, bx1 = TILE_TIME.x + TILE_TIME.w - PAD, by = TILE_TIME.y + TILE_TIME.h - 30;
+  float bx0 = TILE_TIME.x + 8, bx1 = TILE_TIME.x + TILE_TIME.w - 8, by = TILE_TIME.y + TILE_TIME.h - 14;
   c.capsule(bx0, by, bx1, by, 3, 0x3A3A3A);
   float f = (s.sec + s.subsec) / 60.f;
   if (f > 1) f = 1;
