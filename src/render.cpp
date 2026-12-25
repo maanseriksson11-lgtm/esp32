@@ -195,9 +195,9 @@ static void fmtMinutes(char* out, size_t n, int m) {
   else snprintf(out, n, "%02d:%02d", m / 60, m % 60);
 }
 
-// Time geometry shared by the base and time layers.
-struct TimeGeom { float em, cell, colonW, x0; };
-static TimeGeom timeGeom(Canvas& c) {
+// Time geometry shared by the base and time layers. In screensaver mode the clock fills the screen.
+struct TimeGeom { float em, cell, colonW, x0; int Y; };
+static TimeGeom timeGeom(Canvas& c, bool saver) {
   Font* bold = fontBold();
   auto measure = [&](float em, float& cell, float& colonW) {
     cell = 0;
@@ -208,13 +208,19 @@ static TimeGeom timeGeom(Canvas& c) {
   };
   float cell, colonW;
   float w100 = measure(100, cell, colonW);
-  float em = 100 * (TILE_TIME.w - 2 * PAD) / w100;
-  if (em > 250) em = 250;
+  float availW = saver ? (float)(c.w - 2 * 90) : (float)(TILE_TIME.w - 2 * PAD);
+  float em = 100 * availW / w100;
+  if (em > (saver ? 420.f : 250.f)) em = saver ? 420.f : 250.f;
   TimeGeom g;
   g.em = em;
-  measure(em, g.cell, g.colonW);
-  g.x0 = TILE_TIME.x + PAD - em * 0.05f;  // optical alignment with the city label
-  (void)c;
+  float total = measure(em, g.cell, g.colonW);
+  if (saver) {
+    g.x0 = (c.w - total) / 2.f - em * 0.03f;
+    g.Y = (int)((c.h - Canvas::capHeight(bold, em)) / 2.f);
+  } else {
+    g.x0 = TILE_TIME.x + PAD - em * 0.05f;  // optical alignment with the greeting
+    g.Y = TILE_TIME.y + 104;
+  }
   return g;
 }
 
@@ -242,6 +248,17 @@ static int dimFor(const RenderState& s) {
   return (int)(256 * (0.5f + 0.5f * f));
 }
 
+
+// 1 = sunrise, 2 = sunset during the two minutes it happens (a little golden-hour moment), else 0.
+static int sunMoment(const RenderState& s) {
+  const Weather* w = s.weather;
+  int n = nowMin(s);
+  if (!w || !w->valid || n < 0 || s.saver) return 0;
+  if (w->sunrise >= 0 && n >= w->sunrise && n <= w->sunrise + 1) return 1;
+  if (w->sunset >= 0 && n >= w->sunset && n <= w->sunset + 1) return 2;
+  return 0;
+}
+
 void renderBase(Canvas& c, const RenderState& s) {
   const Weather* w = s.weather;
   Font* bold = fontBold();
@@ -252,12 +269,19 @@ void renderBase(Canvas& c, const RenderState& s) {
   Kind k = valid ? kindOf(w->code) : CLEAR;
   float gold = goldenHour(s);
   Canvas::dimQ = dimFor(s);
-  easeAccent(Canvas::mix(accentFor(k, day), 0xFF7A33, 0.5f * gold), s.snapSky);
+  if (s.saver && Canvas::dimQ > 70) Canvas::dimQ = 70;  // screensaver: dim, never bright
+  int moment = sunMoment(s);
+  easeAccent(Canvas::mix(accentFor(k, day), 0xFF7A33, 0.5f * gold + (moment ? 0.35f : 0.f)), s.snapSky);
   uint32_t acc = packf(curAcc);
   char buf[96];
 
-  // page: near-black, with a faint wash of the accent colour at the top
-  uint32_t cols[3] = {Canvas::mix(0x0A0A0A, acc, 0.14f + 0.12f * gold), 0x0A0A0A, 0x060606};
+  if (s.saver) {  // screensaver: pure black page, the time layer draws the big clock
+    c.rect(0, 0, c.w, c.h, 0x000000);
+    return;
+  }
+
+  // page: near-black, with a faint wash of the accent colour at the top (much warmer at sunrise/sunset)
+  uint32_t cols[3] = {Canvas::mix(0x0A0A0A, moment ? 0xFF7A33 : acc, moment ? 0.45f : 0.14f + 0.12f * gold), 0x0A0A0A, 0x060606};
   float pos[3] = {0.f, 0.55f, 1.f};
   c.gradientStops(cols, pos, 3);
 
@@ -273,6 +297,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   for (int i = 0; i < 6; i++) {
     const Rect& r = all[i];
     uint32_t base = i == 1 ? wbase : 0x242424;
+    if (moment) base = Canvas::mix(base, 0xFF7A33, 0.12f);
     c.roundRectV((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, Canvas::mix(base, 0xFFFFFF, 0.05f), Canvas::mix(base, 0x000000, 0.12f));
   }
 
@@ -282,7 +307,8 @@ void renderBase(Canvas& c, const RenderState& s) {
   if (s.hasTime) {
     const char* greet = s.hour < 5 ? "Good night" : (s.hour < 12 ? "Good morning" : (s.hour < 18 ? "Good afternoon" : (s.hour < 22 ? "Good evening" : "Good night")));
     // big flowing script greeting on the left (white)
-    c.ttf(hand, tx - 2, ty - 10, greet, GEM, WHITE);
+    if (moment) { greet = moment == 1 ? "Sunrise" : "Sunset"; }
+    c.ttf(hand, tx - 2, ty - 10, greet, GEM, moment ? 0xFFC58A : WHITE);
     // city (with accent dot) and short date, right-aligned in two lines
     snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
     c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 32, buf, 22, GREY);
@@ -416,9 +442,9 @@ static float easeOut(float t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return 1 - (1 -
 void renderTime(Canvas& c, const RenderState& s) {
   if (!s.hasTime) return;
   Font* bold = fontBold();
-  TimeGeom g = timeGeom(c);
+  TimeGeom g = timeGeom(c, s.saver);
   float capH = Canvas::capHeight(bold, g.em);
-  const int Y = TILE_TIME.y + 104;
+  const int Y = g.Y;
   char t[5] = {char('0' + s.hour / 10), char('0' + s.hour % 10), char('0' + s.min / 10), char('0' + s.min % 10), 0};
   float e = easeOut(s.slide);
   const float TRAVEL = 36;
@@ -442,7 +468,24 @@ void renderTime(Canvas& c, const RenderState& s) {
   float pulse = 0.4f + 0.6f * (0.5f + 0.5f * cosf(s.subsec * 2 * 3.14159265f));
   c.circle(cx, Y + capH * 0.30f, r, acc, pulse);
   c.circle(cx, Y + capH * 0.70f, r, acc, pulse);
+  if (s.slide < 1) {  // colon pops once when the minute changes: an expanding ring around each dot
+    float ee = easeOut(s.slide);
+    c.ring(cx, Y + capH * 0.30f, r + 4 + ee * g.em * 0.13f, 2.2f, acc, (1 - ee) * 0.7f);
+    c.ring(cx, Y + capH * 0.70f, r + 4 + ee * g.em * 0.13f, 2.2f, acc, (1 - ee) * 0.7f);
+  }
+  if (s.hourFx < 1 && !s.saver) {  // on the hour: a soft shine sweeps across the digits
+    float p = easeOut(s.hourFx);
+    float x0 = TILE_TIME.x - 140 + p * (TILE_TIME.w + 280);
+    for (int y = (int)Y - 6; y < (int)(Y + capH + 6); y++) {
+      float skew = (y - Y) * 0.45f;
+      for (int x = (int)(x0 + skew); x < (int)(x0 + skew + 130); x++) {
+        float t = (x - (x0 + skew)) / 130.f, a = (t < 0.5f ? t : 1 - t) * 2 * 0.30f * (1 - s.hourFx * 0.4f);
+        if (x >= TILE_TIME.x + 8 && x < TILE_TIME.x + TILE_TIME.w - 8) c.blend(x, y, 0xFFFFFF, a);
+      }
+    }
+  }
 
+  if (s.saver) return;
   // thin progress bar for the current minute
   float bx0 = TILE_TIME.x + PAD, bx1 = TILE_TIME.x + TILE_TIME.w - PAD, by = TILE_TIME.y + TILE_TIME.h - 38;
   c.capsule(bx0, by, bx1, by, 3, 0x3A3A3A);

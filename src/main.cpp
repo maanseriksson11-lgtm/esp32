@@ -291,13 +291,19 @@ void loop() {
   // Hold a finger on the screen for 2 seconds to open the WiFi setup.
   int tx, ty;
   int t = touchPoll(tx, ty);
+  static int lastTx = 0, lastTy = 0;
+  static bool saverManual = false;
+  static uint32_t wakeUntil = 0;
+  if (t == 1) { lastTx = tx; lastTy = ty; }
   if (t == 1 && !holdStart) holdStart = millis();
+  bool tapped = false;
+  if (t == 0 && holdStart && millis() - holdStart < 700) tapped = true;  // short touch = tap
   if (t == 0) holdStart = 0;
   if (holdStart && millis() - holdStart > 2000) { holdStart = 0; enterSetup(true); return; }
 
   static bool baseValid = false;
   static int baseMin = -1, lastSec = -1, lastMin = -1;
-  static uint32_t baseMs = 0, secMs = 0, slideMs = 0, lastFrame = 0;
+  static uint32_t baseMs = 0, secMs = 0, slideMs = 0, lastFrame = 0, hourMs = 0;
   static char curTime[5] = "", prevTime[5] = "";
   static int weatherKey = -1;
   static bool lastWifiOk = true;
@@ -327,15 +333,25 @@ void loop() {
     s.wday = tm_.tm_wday; s.mday = tm_.tm_mday; s.mon = tm_.tm_mon;
     if (tm_.tm_sec != lastSec) { lastSec = tm_.tm_sec; secMs = now; }
     if (tm_.tm_min != lastMin) {  // new minute: start the digit slide
-      if (lastMin >= 0) { memcpy(prevTime, curTime, 5); slideMs = now; }
+      if (lastMin >= 0) { memcpy(prevTime, curTime, 5); slideMs = now; if (tm_.tm_min == 0) hourMs = now; }
       lastMin = tm_.tm_min;
       snprintf(curTime, sizeof curTime, "%02d%02d", tm_.tm_hour, tm_.tm_min);
     }
   }
+  // Screensaver: tap the time tile to switch to a big dimmed clock (tap anywhere to leave).
+  // It also turns itself on from 23:00 to 05:00 unless you woke the screen in the last 3 minutes.
+  bool autoNight = haveTime && (tm_.tm_hour >= 23 || tm_.tm_hour < 5);
+  bool saverOn = saverManual || (autoNight && (int32_t)(now - wakeUntil) > 0);
+  if (tapped) {
+    bool inTime = lastTx >= TILE_TIME.x && lastTx < TILE_TIME.x + TILE_TIME.w && lastTy >= TILE_TIME.y && lastTy < TILE_TIME.y + TILE_TIME.h;
+    if (saverOn) { saverManual = false; wakeUntil = now + 180000; saverOn = false; }
+    else if (inTime) { saverManual = true; saverOn = true; }
+  }
+  s.saver = saverOn;
   if (!wifiOk) s.status = "Connecting to WiFi...";
 
   // 1) base layer (sky, sun/moon, date, glass panel): about once a minute, or when something changes
-  int wk = (w.valid ? 1 : 0) | (w.code << 1) | (w.isDay ? 1 << 8 : 0) | ((int)lroundf(w.temp) + 100) << 9;
+  int wk = (w.valid ? 1 : 0) | (w.code << 1) | (w.isDay ? 1 << 8 : 0) | ((int)lroundf(w.temp) + 100) << 9 | (s.saver ? 1 << 20 : 0);
   bool due = !baseValid;
   if (haveTime && tm_.tm_min != baseMin && tm_.tm_sec >= 20) due = true;  // mid-minute, away from the slide
   if (wk != weatherKey || wifiOk != lastWifiOk) due = true;
@@ -369,12 +385,12 @@ void loop() {
   lastFrame = now;
   memcpy(frame, staticFrame, (size_t)H_RES * V_RES * 2);
 #ifndef DISABLE_ANIMATION
-  fx.update(dt);
-  fx.draw(canvas);
+  if (!s.saver) { fx.update(dt); fx.draw(canvas); }
 #endif
   memcpy(s.prevTime, prevTime, 5);
   s.slide = slideMs ? fminf((now - slideMs) / 550.f, 1.f) : 1.f;
   s.subsec = fminf((now - secMs) / 1000.f, 1.f);
+  s.hourFx = hourMs ? fminf((now - hourMs) / 1600.f, 1.f) : 1.f;
   renderTime(canvas, s);
   present();
 }

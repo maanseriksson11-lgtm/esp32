@@ -126,6 +126,16 @@ void WeatherFX::draw(Canvas& c) {
 
 void WeatherFX::drawInner(Canvas& c) {
   const float OX = ox_, OY = oy_;
+  if (day_ && (kind_ == FX_CLEAR || kind_ == FX_PARTLY)) {
+    // slowly turning shafts of light from the sun in the corner
+    float sx = OX + aw_ - (kind_ == FX_CLEAR ? 88 : 106), sy = OY + (kind_ == FX_CLEAR ? 132 : 116);
+    for (int i = 0; i < 4; i++) {
+      float ang = t_ * 0.05f + i * 1.5708f + 0.5f, dx = cosf(ang), dy = sinf(ang);
+      float a = 0.045f + 0.02f * sinf(t_ * 0.6f + i * 1.7f);
+      c.capsule(sx + dx * 60, sy + dy * 60, sx + dx * 320, sy + dy * 320, 20, 0xFFF3CC, a);   // soft outer glow of the beam
+      c.capsule(sx + dx * 60, sy + dy * 60, sx + dx * 320, sy + dy * 320, 8, 0xFFF3CC, a * 1.3f);  // brighter core
+    }
+  }
   switch (kind_) {
     case FX_RAIN: case FX_STORM:
       for (int i = 0; i < n_; i++) {

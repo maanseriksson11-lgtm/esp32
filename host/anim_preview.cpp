@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
   Canvas stat{a.data(), 1024, 600}, frame{b.data(), 1024, 600};
   struct Case { const char* name; int code; bool day; int h; } cases[] = {
     {"fx_rain", 63, true, 18}, {"fx_snow", 73, false, 1}, {"fx_storm", 95, true, 11},
-    {"fx_cloudy", 3, true, 12}, {"fx_night", 0, false, 23}, {"fx_fog", 45, true, 7}, {"fx_partly", 2, true, 9},
+    {"fx_cloudy", 3, true, 12}, {"fx_night", 0, false, 23}, {"fx_fog", 45, true, 7}, {"fx_sun", 0, true, 13}, {"fx_partly", 2, true, 9},
   };
   for (auto& k : cases) {
     Weather w; w.sunrise = 8 * 60 + 41; w.sunset = 15 * 60 + 2; w.valid = true; w.hasLocation = true;
