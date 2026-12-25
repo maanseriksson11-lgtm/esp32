@@ -169,7 +169,14 @@ static const char* MONTHS3[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul",
 static const int TILE_R = 28;
 static const int PAD = 32;
 
-static void tile(Canvas& c, const Rect& r, uint32_t col) { c.roundRect((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, col); }
+// A raised tile: soft glow behind it, a slightly lighter top edge fading to the base colour, thin highlight rim.
+static void glowBehind(Canvas& c, const Rect& r, uint32_t col, float strength) {
+  c.glow((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, 26, col, strength);
+}
+static void tile(Canvas& c, const Rect& r, uint32_t base, uint32_t rim) {
+  c.roundRectV((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, Canvas::mix(base, 0xFFFFFF, 0.06f), Canvas::mix(base, 0x000000, 0.18f));
+  c.roundRectStroke(r.x + 0.5f, r.y + 0.5f, r.w - 1.f, r.h - 1.f, TILE_R, 1.4f, rim, 0.14f);
+}
 
 // Draws text whose capitals start at y, wrapping on spaces when wider than maxw.
 static void wrapped(Canvas& c, Font* f, int x, int y, int maxw, const char* text, float em, uint32_t col, int lineH) {
@@ -235,8 +242,19 @@ void renderBase(Canvas& c, const RenderState& s) {
   float pos[3] = {0.f, 0.55f, 1.f};
   c.gradientStops(cols, pos, 3);
 
+  // ---- raised tiles: glows first (so they sit behind everything), then the tile bodies
+  const int RY = 384, RH = 184, TW = (960 - 3 * 16) / 4;
+  Rect stats[4];
+  for (int i = 0; i < 4; i++) stats[i] = Rect{32 + i * (TW + 16), RY, TW, RH};
+  uint32_t softAcc = Canvas::mix(acc, 0xFFFFFF, 0.25f);
+  glowBehind(c, TILE_TIME, softAcc, 0.16f);
+  glowBehind(c, TILE_WEATHER, acc, 0.40f);
+  for (int i = 0; i < 4; i++) glowBehind(c, stats[i], softAcc, 0.12f);
+  tile(c, TILE_TIME, TILE, 0xFFFFFF);
+  tile(c, TILE_WEATHER, Canvas::mix(TILE, acc, 0.22f), Canvas::mix(acc, 0xFFFFFF, 0.5f));
+  for (int i = 0; i < 4; i++) tile(c, stats[i], TILE, 0xFFFFFF);
+
   // ---- time tile: city + date on top, big time, progress bar (drawn by renderTime)
-  tile(c, TILE_TIME, TILE);
   int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 28;
   int cityW = 0;
   if (valid && w->hasLocation && w->city[0]) {
@@ -255,8 +273,7 @@ void renderBase(Canvas& c, const RenderState& s) {
     c.ttf(bold, tx, TILE_TIME.y + 130, "Syncing time...", 54, GREY);
   }
 
-  // ---- weather tile: tinted with the accent
-  tile(c, TILE_WEATHER, Canvas::mix(TILE, acc, 0.20f));
+  // ---- weather tile content
   const int wx = TILE_WEATHER.x + 28, wy = TILE_WEATHER.y + 28, ww = TILE_WEATHER.w - 56;
   if (s.status) {
     c.ttf(bold, wx, wy, "Offline", 30, WHITE);
@@ -273,10 +290,8 @@ void renderBase(Canvas& c, const RenderState& s) {
   }
 
   // ---- stat tiles
-  const int RY = 384, RH = 184, TW = (960 - 3 * 16) / 4;
   for (int i = 0; i < 4; i++) {
-    Rect r{32 + i * (TW + 16), RY, TW, RH};
-    tile(c, r, TILE);
+    const Rect& r = stats[i];
     const char* label = i == 0 ? "FEELS LIKE" : (i == 1 ? "HUMIDITY" : (i == 2 ? "WIND" : "SUN"));
     c.ttf(med, r.x + 24, r.y + 26, label, 18, DIM, 1.f, 0.09f);
     if (!valid) { c.ttf(bold, r.x + 24, r.y + RH - 30 - (int)Canvas::capHeight(bold, 58), "-", 58, DIM); continue; }

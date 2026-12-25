@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
   };
   for (auto& k : cases) {
     Weather w; w.sunrise = 8 * 60 + 41; w.sunset = 15 * 60 + 2; w.valid = true; w.hasLocation = true; w.code = k.code; w.isDay = k.day; w.temp = k.t;
-    w.feels = k.t - 2; w.humidity = 100; w.wind = 114;
+    w.feels = k.t - 2; w.humidity = 78; w.wind = 14;
     strcpy(w.city, k.city);
     RenderState s; s.snapSky = true; s.hasTime = true; s.hour = k.h; s.min = k.m; s.sec = k.s; s.wday = 4; s.mday = 25; s.mon = 11;
     s.weather = &w;
