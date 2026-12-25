@@ -19,11 +19,7 @@
 #include "touch.h"
 #include "weather.h"
 
-#ifdef USE_IMPERIAL
-static const bool IMPERIAL = true;
-#else
-static const bool IMPERIAL = false;
-#endif
+static const bool IMPERIAL = false;  // always Celsius and km/h (the clock is always 24-hour)
 
 // ---- board definition (Waveshare ESP32-S3-Touch-LCD-7B) -----------------------------------------
 static constexpr int H_RES = 1024, V_RES = 600;

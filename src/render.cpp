@@ -277,15 +277,15 @@ void renderBase(Canvas& c, const RenderState& s) {
   }
 
   // ---- time tile: city + date on top, big time, progress bar (drawn by renderTime)
-  int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 24;
+  int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 18;
   const int rightX = TILE_TIME.x + TILE_TIME.w - PAD;
   if (s.hasTime) {
     const char* greet = s.hour < 5 ? "Good night" : (s.hour < 12 ? "Good morning" : (s.hour < 18 ? "Good afternoon" : (s.hour < 22 ? "Good evening" : "Good night")));
     // big flowing script greeting on the left (white)
-    c.ttf(hand, tx - 2, ty - 12, greet, GEM, WHITE);
+    c.ttf(hand, tx - 2, ty - 10, greet, GEM, WHITE);
     // city (with accent dot) and short date, right-aligned in two lines
     snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
-    c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 34, buf, 22, GREY);
+    c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 32, buf, 22, GREY);
     if (valid && w->hasLocation && w->city[0]) {
       int cw = Canvas::ttfWidth(bold, w->city, 24);
       c.ttf(bold, rightX - cw, ty + 2, w->city, 24, WHITE);
@@ -396,7 +396,7 @@ void renderTime(Canvas& c, const RenderState& s) {
   Font* bold = fontBold();
   TimeGeom g = timeGeom(c);
   float capH = Canvas::capHeight(bold, g.em);
-  const int Y = TILE_TIME.y + 96;
+  const int Y = TILE_TIME.y + 104;
   char t[5] = {char('0' + s.hour / 10), char('0' + s.hour % 10), char('0' + s.min / 10), char('0' + s.min % 10), 0};
   float e = easeOut(s.slide);
   const float TRAVEL = 36;
