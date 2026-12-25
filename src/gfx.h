@@ -18,6 +18,7 @@ struct Canvas {
   void blend(int x, int y, uint32_t rgb, float a);
   void rect(int x, int y, int w, int h, uint32_t rgb, float a = 1.f);
   void circle(float cx, float cy, float r, uint32_t rgb, float a = 1.f);
+  void roundRect(float x, float y, float w, float h, float r, uint32_t rgb, float a = 1.f);
   void ring(float cx, float cy, float r, float thick, uint32_t rgb, float a = 1.f);
   void capsule(float x0, float y0, float x1, float y1, float r, uint32_t rgb, float a = 1.f);
   void triangle(float x0, float y0, float x1, float y1, float x2, float y2, uint32_t rgb);
