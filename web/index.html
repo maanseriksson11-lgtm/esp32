@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather Clock – install</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b1b3a; color: #f4f7fb; margin: 0; display: grid; place-items: center; min-height: 100vh; }
+  main { max-width: 560px; padding: 32px; }
+  h1 { font-weight: 600; margin-top: 0; }
+  ol { line-height: 1.7; padding-left: 20px; }
+  .btn { margin: 28px 0; }
+  a { color: #8ec5ff; }
+  small { color: #a9b8cc; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Weather Clock</h1>
+  <p>Big clock + local weather for the Waveshare ESP32-S3-Touch-LCD-7B.</p>
+  <ol>
+    <li>Use <b>Chrome</b> or <b>Edge</b> on a computer.</li>
+    <li>Plug the board in with USB-C, in the port marked <b>UART</b>.</li>
+    <li>Click the button, pick the port (it may be called "CH343" or "USB Serial") and press Install.</li>
+    <li>When it restarts, choose your WiFi on the screen and type the password.</li>
+  </ol>
+  <div class="btn">
+    <esp-web-install-button manifest="manifest.json">
+      <span slot="unsupported">This browser can't install over USB. Use Chrome or Edge on a computer.</span>
+    </esp-web-install-button>
+  </div>
+  <small>No port shown? Install the <a href="https://www.wch-ic.com/downloads/CH343SER_EXE.html">CH343 driver</a>, or hold BOOT while tapping RESET and try again.
+  Prefer a file? <a href="firmware.bin">firmware.bin</a> (write at address 0x0).</small>
+</main>
+</body>
+</html>
