@@ -14,7 +14,7 @@ struct RenderState {
   int mday = 1, mon = 0;  // mon 0..11
   const Weather* weather = nullptr;
   bool imperial = false;
-  bool sv = false;           // Swedish text
+  bool sv = true;            // Swedish text (always on; false gives the English version)
   int year = 2026;
   float subsec = 0;          // 0..1 position inside the current second (colon pulse)
   char prevTime[5] = "";     // previous HHMM digits, for the minute-change slide

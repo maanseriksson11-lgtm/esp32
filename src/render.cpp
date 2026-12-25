@@ -405,7 +405,7 @@ void renderBase(Canvas& c, const RenderState& s) {
       c.circle(rightX - cw - 16, ty + 24, 5.5f, acc);
     }
   } else {
-    c.ttf(bold, tx, TILE_TIME.y + 130, "Syncing time...", 54, GREY);
+    c.ttf(bold, tx, TILE_TIME.y + 130, sv ? "H\xC3\xA4mtar tiden..." : "Syncing time...", 54, GREY);
   }
 
   // ---- weather tile content
@@ -415,7 +415,7 @@ void renderBase(Canvas& c, const RenderState& s) {
     wrapped(c, med, wx, wy + 56, ww, s.status, 26, GREY, 38);
   } else if (!valid) {
     c.ttf(bold, wx, wy, "Weather", 30, WHITE);
-    wrapped(c, med, wx, wy + 56, ww, "Loading...", 26, GREY, 38);
+    wrapped(c, med, wx, wy + 56, ww, sv ? "Laddar..." : "Loading...", 26, GREY, 38);
   } else {
     c.ttf(bold, wx, wy, sv ? weatherLabelSv(w->code) : weatherLabel(w->code), 30, WHITE);
     snprintf(buf, sizeof buf, sv ? "K\xC3\xA4nns som %d\xC2\xB0" : "Feels like %d\xC2\xB0", (int)lroundf(w->feels));
