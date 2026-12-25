@@ -35,6 +35,9 @@ struct Canvas {
   void blend(int x, int y, uint32_t rgb, float a);
   // Pull the colours inside a rect towards grey (amount 0..1), tinted by `tint` at tintAmt.
   void desaturate(int x, int y, int w, int h, float amount, uint32_t tint, float tintAmt);
+  // Copy a region, and later desaturate only the pixels that changed since (e.g. an icon drawn over a tile).
+  void snapshot(int x, int y, int w, int h, uint16_t* out);
+  void desaturateDiff(int x, int y, int w, int h, float amount, uint32_t tint, float tintAmt, const uint16_t* before);
   void rect(int x, int y, int w, int h, uint32_t rgb, float a = 1.f);
   void circle(float cx, float cy, float r, uint32_t rgb, float a = 1.f);
   // Soft glow just outside a rounded rect (nothing is drawn inside it): quadratic falloff over `spread` px.

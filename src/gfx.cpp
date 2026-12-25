@@ -181,6 +181,34 @@ void Canvas::desaturate(int x0, int y0, int rw, int rh, float amount, uint32_t t
     }
 }
 
+void Canvas::snapshot(int x0, int y0, int rw, int rh, uint16_t* out) {
+  for (int y = 0; y < rh; y++)
+    for (int x = 0; x < rw; x++) {
+      int xx = x0 + x, yy = y0 + y;
+      out[y * rw + x] = (xx < 0 || yy < 0 || xx >= w || yy >= h) ? 0 : px[(size_t)yy * w + xx];
+    }
+}
+
+void Canvas::desaturateDiff(int x0, int y0, int rw, int rh, float amount, uint32_t tint, float tintAmt, const uint16_t* before) {
+  float tr = (tint >> 16) & 255, tg = (tint >> 8) & 255, tb = tint & 255, tl = (0.3f * tr + 0.59f * tg + 0.11f * tb) + 1.f;
+  for (int y = 0; y < rh; y++)
+    for (int x = 0; x < rw; x++) {
+      int xx = x0 + x, yy = y0 + y;
+      if (xx < clipX0 || yy < clipY0 || xx >= clipX1 || yy >= clipY1 || xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      uint16_t* p = px + (size_t)yy * w + xx;
+      uint16_t d = *p, b = before[y * rw + x];
+      if (d == b) continue;
+      float r = (d >> 8) & 0xF8, g = (d >> 3) & 0xFC, bl = (d << 3) & 0xF8;
+      float br = (b >> 8) & 0xF8, bg = (b >> 3) & 0xFC, bb = (b << 3) & 0xF8;
+      float diff = fmaxf(fabsf(r - br), fmaxf(fabsf(g - bg), fabsf(bl - bb)));
+      float wgt = fminf(diff / 40.f, 1.f) * amount;  // edge pixels blend, untouched background stays untouched
+      float lum = 0.3f * r + 0.59f * g + 0.11f * bl, k = lum / tl;
+      float gr = tr * k * tintAmt + lum * (1 - tintAmt), gg = tg * k * tintAmt + lum * (1 - tintAmt), gb = tb * k * tintAmt + lum * (1 - tintAmt);
+      int nr = (int)(r + (gr - r) * wgt), ng = (int)(g + (gg - g) * wgt), nb = (int)(bl + (gb - bl) * wgt);
+      *p = packRaw((uint32_t)(nr < 0 ? 0 : nr > 255 ? 255 : nr) << 16 | (uint32_t)(ng < 0 ? 0 : ng > 255 ? 255 : ng) << 8 | (uint32_t)(nb < 0 ? 0 : nb > 255 ? 255 : nb));
+    }
+}
+
 void Canvas::rect(int x, int y, int rw, int rh, uint32_t rgb, float a) {
   for (int yy = y; yy < y + rh; yy++)
     for (int xx = x; xx < x + rw; xx++) blend(xx, yy, rgb, a);
