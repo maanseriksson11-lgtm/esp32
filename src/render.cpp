@@ -181,7 +181,7 @@ static const char* MONTHS[] = {"January", "February", "March", "April", "May", "
                                "September", "October", "November", "December"};
 static const char* MONTHS3[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
-static const float GEM = 56;  // greeting script size
+static const float GEM = 60;  // greeting script size
 static const int TILE_R = 28;
 static const int PAD = 32;
 
@@ -326,7 +326,7 @@ void renderBase(Canvas& c, const RenderState& s) {
     const char* greet = s.hour < 5 ? "Good night" : (s.hour < 12 ? "Good morning" : (s.hour < 18 ? "Good afternoon" : (s.hour < 22 ? "Good evening" : "Good night")));
     // big flowing script greeting on the left (white)
     if (moment) { greet = moment == 1 ? "Sunrise" : "Sunset"; }
-    c.ttf(hand, tx - 2, ty - 10, greet, GEM, moment ? 0xFFC58A : WHITE);
+    c.ttf(hand, tx - 2, ty - 4, greet, GEM, moment ? 0xFFC58A : WHITE);
     // city (with accent dot) and short date, right-aligned in two lines
     snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
     c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 32, buf, 22, GREY);

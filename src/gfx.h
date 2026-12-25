@@ -57,5 +57,5 @@ struct Canvas {
 
 Font* fontBold();    // Poppins SemiBold
 Font* fontMedium();  // Poppins Medium
-Font* fontHand();    // Sacramento (flowing script)
+Font* fontHand();    // Instrument Serif Italic (greeting)
 Font* fontHeavy();   // Poppins ExtraBold, digits and punctuation only
