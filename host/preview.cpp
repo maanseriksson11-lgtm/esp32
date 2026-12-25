@@ -1,0 +1,46 @@
+// Host-side preview: renders sample screens to PPM so the UI can be checked without hardware.
+//   g++ -O2 -std=c++17 -Isrc host/preview.cpp src/gfx.cpp src/render.cpp -o host/out/preview
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <vector>
+#include "render.h"
+
+static void save(const Canvas& c, const char* name) {
+  FILE* f = fopen(name, "wb");
+  fprintf(f, "P6\n%d %d\n255\n", c.w, c.h);
+  for (int i = 0; i < c.w * c.h; i++) {
+    uint16_t p = c.px[i];
+    fputc((p >> 8) & 0xF8, f); fputc((p >> 3) & 0xFC, f); fputc((p << 3) & 0xF8, f);
+  }
+  fclose(f);
+}
+
+int main(int argc, char** argv) {
+  const char* dir = argc > 1 ? argv[1] : ".";
+  std::vector<uint16_t> buf(1024 * 600);
+  Canvas c{buf.data(), 1024, 600};
+  struct Case { const char* name; int code; bool day; float t; const char* city; int h, m, s; } cases[] = {
+    {"clear_day", 0, true, 21.4f, "STOCKHOLM", 14, 37, 20},
+    {"clear_night", 0, false, -3.2f, "GOT\2EBORG", 23, 5, 3},
+    {"partly", 2, true, 12.0f, "OSLO", 8, 59, 41},
+    {"cloudy", 3, true, 9.0f, "MALM\2O", 12, 0, 1},
+    {"fog", 45, true, 3.0f, "LONDON", 7, 21, 30},
+    {"rain", 63, true, 14.0f, "BERGEN", 18, 42, 12},
+    {"snow", 75, false, -12.0f, "KIRUNA", 1, 15, 58},
+    {"storm", 95, true, 28.0f, "ROME", 16, 48, 33},
+  };
+  for (auto& k : cases) {
+    Weather w; w.valid = true; w.hasLocation = true; w.code = k.code; w.isDay = k.day; w.temp = k.t;
+    w.feels = k.t - 2; w.humidity = 78; w.wind = 14;
+    strcpy(w.city, k.city);
+    RenderState s; s.hasTime = true; s.hour = k.h; s.min = k.m; s.sec = k.s; s.wday = 4; s.mday = 25; s.mon = 11;
+    s.weather = &w;
+    renderClock(c, s);
+    char path[256]; snprintf(path, sizeof path, "%s/%s.ppm", dir, k.name);
+    save(c, path);
+  }
+  Weather none; RenderState s; s.status = "CONNECTING TO WIFI..."; s.weather = &none; renderClock(c, s);
+  char path[256]; snprintf(path, sizeof path, "%s/status.ppm", dir); save(c, path);
+  return 0;
+}
