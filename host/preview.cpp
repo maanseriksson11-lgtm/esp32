@@ -32,6 +32,8 @@ int main(int argc, char** argv) {
     {"storm2", 96, true, -12.0f, "Göteborg", 11, 48, 33},
     {"storm", 95, true, 28.0f, "Rome", 11, 48, 33},
     {"sunset", 0, true, 6.0f, "Stockholm", 15, 4, 10},
+    {"evening", 0, false, 4.0f, "Stockholm", 17, 30, 10},
+    {"late", 2, false, 1.0f, "Stockholm", 22, 40, 10},
   };
   for (auto& k : cases) {
     Weather w; w.sunrise = 8 * 60 + 41; w.sunset = 15 * 60 + 2; w.valid = true; w.hasLocation = true; w.code = k.code; w.isDay = k.day; w.temp = k.t;

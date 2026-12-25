@@ -261,7 +261,8 @@ static void fmtMinutes(char* out, size_t n, int m) {
 // Time geometry shared by the base and time layers. In screensaver mode the clock fills the screen.
 // Digits are placed by their visible ink so the gap inside the hour pair equals the gap inside the minute
 // pair, with the colon exactly between the two pairs; the whole clock is centred in its area.
-struct TimeGeom { float em; int Y; float cx; };
+struct TimeGeom { float em, emFull; int Y; float cx; };
+static const float CLOCK_SCALE = 0.95f;  // digits are 5 % smaller than the size that fills the area; the colon keeps its place
 static const float GAP_D = 0.09f, GAP_C = 0.10f, DOT_D = 0.10f;  // digit gap, digit-to-colon gap, colon dot size (x em)
 static TimeGeom timeGeom(Canvas& c, bool saver) {
   Font* bold = fontHeavy();
@@ -272,7 +273,8 @@ static TimeGeom timeGeom(Canvas& c, bool saver) {
   float em = 100 * availW / total100;
   if (em > (saver ? 420.f : 300.f)) em = saver ? 420.f : 300.f;
   TimeGeom g;
-  g.em = em;
+  g.emFull = em;
+  g.em = saver ? em : em * CLOCK_SCALE;
   if (saver) {
     g.cx = c.w / 2.f;
     g.Y = (int)((c.h - Canvas::capHeight(bold, em)) / 2.f);
@@ -313,23 +315,68 @@ static float goldenHour(const RenderState& s) {
   return d >= 75 ? 0.f : 1.f - d / 75.f;
 }
 
-// Night dimming: full brightness by day, easing down to ~50 % an hour after sunset and back up by sunrise.
-static int dimFor(const RenderState& s) {
+// ======================= BRIGHTNESS LEVELS: change times and strengths here =======================
+//   DAY     sunrise .. sunset                       as bright as it gets
+//   EVENING sunset .. 22:00, and 06:30 .. sunrise   night colours, but bright and easy to read
+//   NIGHT   22:00 .. 06:30                          dark, with slightly brighter small text
+// If it is already past 22:00 at sunset the screen goes straight to NIGHT; if the sun is up before 06:30 it is DAY from sunrise.
+static const int EVENING_UNTIL_MIN = 22 * 60;       // evening -> night
+static const int MORNING_FROM_MIN = 6 * 60 + 30;    // night -> evening (when the sun is not up yet)
+static const int SUNSET_MOMENT_MIN = 2;             // the orange sunset/sunrise screen lasts this many minutes
+static const int FADE_MINUTES = 6;                  // a change of level fades in this many one-minute steps
+struct BrightLevel {
+  int dimQ;        // overall brightness, 256 = full
+  int textDimQ;    // brightness of small text (0 = same as overall)
+  float textLift;  // small grey text is pushed this far towards white (0..1)
+  float tileLift;  // boxes are made this much lighter (0..1)
+};
+static const BrightLevel LEVELS[3] = {
+  {256, 0, 0.00f, 0.00f},    // DAY
+  {240, 256, 0.30f, 0.035f}, // EVENING
+  {128, 160, 0.80f, 0.00f},  // NIGHT
+};
+// ====================================================================================================
+
+static float gLift = 0, gTileLift = 0;
+
+static int levelAt(int n, const Weather* w) {  // 0 = day, 1 = evening, 2 = night
+  int sr = w->sunrise, ss = w->sunset + SUNSET_MOMENT_MIN;
+  if (n >= sr && n < ss) return 0;
+  if (n >= ss) return n >= EVENING_UNTIL_MIN ? 2 : 1;
+  return n >= MORNING_FROM_MIN ? 1 : 2;  // before sunrise
+}
+
+// Level parameters for now, fading between levels: the mean of the last FADE_MINUTES minutes' levels.
+static BrightLevel brightFor(const RenderState& s) {
   const Weather* w = s.weather;
-  int n = nowMin(s);
-  if (!w || !w->valid || n < 0 || w->sunrise < 0 || w->sunset < 0) return 256;
-  float f = 1.f;  // 1 = day
-  if (n >= w->sunset) f = 1.f - fminf((n - w->sunset) / 60.f, 1.f);
-  else if (n < w->sunrise) f = fminf(fmaxf((n - (w->sunrise - 60)) / 60.f, 0.f), 1.f);
-  return (int)(256 * (0.5f + 0.5f * f));
+  int n = s.hasTime ? s.hour * 60 + s.min : -1;
+  if (!w || !w->valid || n < 0 || w->sunrise < 0 || w->sunset <= w->sunrise) return LEVELS[0];
+  float v = 0;
+  for (int k = 0; k < FADE_MINUTES; k++) v += levelAt((n - k + 1440) % 1440, w);
+  v /= FADE_MINUTES;
+  int i = (int)v;
+  if (i > 1) i = 1;
+  float f = v - i;
+  const BrightLevel &a = LEVELS[i], &b = LEVELS[i + 1];
+  BrightLevel o;
+  o.dimQ = (int)(a.dimQ + (b.dimQ - a.dimQ) * f + 0.5f);
+  int ta = a.textDimQ ? a.textDimQ : a.dimQ, tb = b.textDimQ ? b.textDimQ : b.dimQ;
+  o.textDimQ = (int)(ta + (tb - ta) * f + 0.5f);
+  o.textLift = a.textLift + (b.textLift - a.textLift) * f;
+  o.tileLift = a.tileLift + (b.tileLift - a.tileLift) * f;
+  return o;
 }
 
-
-// Small grey text must stay readable at night: the global dimming halves it, so lean it towards white first.
-static uint32_t lift(uint32_t col) {
-  float t = (1.f - Canvas::dimQ / 256.f) * 1.6f;
-  return t <= 0.f ? col : Canvas::mix(col, 0xFFFFFF, fminf(t, 0.8f));
+bool renderIsDay(const RenderState& s) {
+  const Weather* w = s.weather;
+  if (!w || !w->valid) return true;
+  int n = s.hasTime ? s.hour * 60 + s.min : -1;
+  if (n < 0 || w->sunrise < 0 || w->sunset <= w->sunrise) return w->isDay;
+  return n >= w->sunrise && n < w->sunset + SUNSET_MOMENT_MIN;
 }
+
+// Small grey text must stay readable in the evening and at night: lean it towards white first.
+static uint32_t lift(uint32_t col) { return gLift <= 0.f ? col : Canvas::mix(col, 0xFFFFFF, gLift); }
 
 // 1 = sunrise, 2 = sunset during the two minutes it happens (a little golden-hour moment), else 0.
 static int sunMoment(const RenderState& s) {
@@ -341,6 +388,15 @@ static int sunMoment(const RenderState& s) {
   return 0;
 }
 
+// The location service gives English city names; show the usual Swedish name where there is one.
+static const char* swedishCity(const char* en) {
+  static const char* T[][2] = {{"Rome", "Rom"}, {"Gothenburg", "G\xC3\xB6teborg"}, {"Copenhagen", "K\xC3\xB6penhamn"}, {"Moscow", "Moskva"},
+                               {"Prague", "Prag"}, {"Vienna", "Wien"}, {"Athens", "Aten"}, {"Lisbon", "Lissabon"}, {"Brussels", "Bryssel"},
+                               {"Venice", "Venedig"}, {"Warsaw", "Warszawa"}, {"Helsingborg", "Helsingborg"}};
+  for (auto& t : T) if (strcmp(en, t[0]) == 0) return t[1];
+  return en;
+}
+
 void renderBase(Canvas& c, const RenderState& s) {
   const Weather* w = s.weather;
   Font* bold = fontBold();
@@ -348,11 +404,16 @@ void renderBase(Canvas& c, const RenderState& s) {
   Font* hand = fontHand();
   Font* heavy = fontHeavy();
   bool valid = w && w->valid;
-  bool day = !valid || w->isDay;
+  bool day = renderIsDay(s);
   Kind k = valid ? kindOf(w->code) : CLEAR;
   float gold = goldenHour(s);
-  Canvas::dimQ = dimFor(s);
-  if (s.saver && Canvas::dimQ > 70) Canvas::dimQ = 70;  // screensaver: dim, never bright
+  if (!day && valid && s.hasTime && s.hour * 60 + s.min >= w->sunset) gold = 0;  // once the sun has set: night colours, no golden glow
+  BrightLevel lv = brightFor(s);
+  Canvas::dimQ = lv.dimQ;
+  Canvas::textDimQ = lv.textDimQ;
+  gLift = lv.textLift;
+  gTileLift = lv.tileLift;
+  if (s.saver) { if (Canvas::dimQ > 70) Canvas::dimQ = 70; Canvas::textDimQ = 0; gLift = 0; gTileLift = 0; }  // screensaver: dim, never bright
   int moment = sunMoment(s);
   const bool sv = s.sv;
   auto day3 = [&](int i) { return sv ? DAYS3_SV[i % 7] : DAYS3[i % 7]; };
@@ -383,6 +444,7 @@ void renderBase(Canvas& c, const RenderState& s) {
     const Rect& r = all[i];
     uint32_t base = i == 0 ? wbase : Canvas::mix(0x242424, wash, 0.025f);
     if (moment) base = Canvas::mix(base, 0xFF7A33, 0.10f);
+    if (gTileLift > 0.f) base = Canvas::mix(base, 0xFFFFFF, gTileLift);
     c.roundRectV((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, Canvas::mix(base, 0xFFFFFF, 0.05f), Canvas::mix(base, 0x000000, 0.12f));
   }
   Canvas::grain = 0;
@@ -391,7 +453,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   int tx = TILE_TIME.x + 8, ty = TILE_TIME.y;
   const int rightX = TILE_TIME.x + TILE_TIME.w - 8;
   if (s.hasTime) {
-    const char* greet = sv ? (s.hour < 5 ? "God natt" : (s.hour < 12 ? "God morgon" : (s.hour < 18 ? "God eftermiddag" : (s.hour < 22 ? "God kv\xC3\xA4ll" : "God natt"))))
+    const char* greet = sv ? (s.hour < 5 ? "God natt" : (s.hour < 10 ? "God morgon" : (s.hour < 12 ? "God f\xC3\xB6rmiddag" : (s.hour < 18 ? "God eftermiddag" : (s.hour < 22 ? "God kv\xC3\xA4ll" : "God natt")))))
                            : (s.hour < 5 ? "Good night" : (s.hour < 12 ? "Good morning" : (s.hour < 18 ? "Good afternoon" : (s.hour < 22 ? "Good evening" : "Good night"))));
     // big flowing script greeting on the left (white)
     if (moment) { greet = sv ? (moment == 1 ? "Soluppg\xC3\xA5ng" : "Solnedg\xC3\xA5ng") : (moment == 1 ? "Sunrise" : "Sunset"); }
@@ -400,8 +462,9 @@ void renderBase(Canvas& c, const RenderState& s) {
     snprintf(buf, sizeof buf, "%s %d %s", day3(s.wday), s.mday, sv ? MONTHS3_SV[s.mon % 12] : MONTHS3[s.mon % 12]);
     c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 46, buf, 22, GREY);
     if (valid && w->hasLocation && w->city[0]) {
-      int cw = Canvas::ttfWidth(bold, w->city, 24);
-      c.ttf(bold, rightX - cw, ty + 14, w->city, 24, WHITE);
+      const char* city = sv ? swedishCity(w->city) : w->city;
+      int cw = Canvas::ttfWidth(bold, city, 24);
+      c.ttf(bold, rightX - cw, ty + 14, city, 24, WHITE);
       c.circle(rightX - cw - 16, ty + 24, 5.5f, acc);
     }
   } else {
@@ -420,7 +483,7 @@ void renderBase(Canvas& c, const RenderState& s) {
     c.ttf(bold, wx, wy, sv ? weatherLabelSv(w->code) : weatherLabel(w->code), 30, WHITE);
     snprintf(buf, sizeof buf, sv ? "K\xC3\xA4nns som %d\xC2\xB0" : "Feels like %d\xC2\xB0", (int)lroundf(w->feels));
     c.ttf(med, wx, wy + 48, buf, sv ? 20 : 22, GREY);
-    icon(c, TILE_WEATHER.x + TILE_WEATHER.w - 88, TILE_WEATHER.y + 132, 104, w->code, w->isDay, moonPhase(s));
+    icon(c, TILE_WEATHER.x + TILE_WEATHER.w - 88, TILE_WEATHER.y + 132, 104, w->code, day, moonPhase(s));
     if (w->rainState) {
       int el = s.hasTime ? (s.hour * 60 + s.min - w->rainFetchMin + 1440) % 1440 : 0;
       if (el > 120) el = 0;
@@ -435,21 +498,27 @@ void renderBase(Canvas& c, const RenderState& s) {
       bool wet = w->rainState != 1;
       bool isSnowW = what[1] == 'n', isStormW = what[0] == 'S' && what[1] == 't';
       const char* noun = sv ? (isSnowW ? "Sn\xC3\xB6" : (isStormW ? "\xC3\x85ska" : "Regn")) : what;
-      const char* nounDef = sv ? (isSnowW ? "Sn\xC3\xB6n" : (isStormW ? "\xC3\x85skan" : "Regnet")) : what;
       if (w->rainState == 1) snprintf(buf, sizeof buf, sv ? "Torrt i 12 h" : "Dry for 12 h");
       else if (w->rainState == 2) { fmtIn(in); snprintf(buf, sizeof buf, sv ? "%s om %s" : "%s in %s", noun, tm); if (in < 1) snprintf(buf, sizeof buf, sv ? "%s b\xC3\xB6rjar" : "%s starting", noun); }
       else if (in < 0) snprintf(buf, sizeof buf, sv ? "%s hela dagen" : "%s all day", noun);
-      else { fmtIn(in); snprintf(buf, sizeof buf, sv ? "%s slutar om %s" : "%s stops in %s", nounDef, tm); }
+      else { fmtIn(in); if (sv) snprintf(buf, sizeof buf, "Slutar om %s", tm); else snprintf(buf, sizeof buf, "%s stops in %s", what, tm); }
       uint32_t dc = !wet ? DIM : Canvas::mix(acc, 0xFFFFFF, 0.3f);
       // own pill at the bottom of the tile, clearly separated from the temperature above it
-      float pem = 22;
-      int ph = 42, maxPw = TILE_WEATHER.w - 2 * 28 + 8;  // keep the same margin to the tile edge as the left side
-      while (pem > 16 && Canvas::ttfWidth(bold, buf, pem) + 58 > maxPw) pem -= 1;
-      int tw = Canvas::ttfWidth(bold, buf, pem), pw = tw + 58;
+      const float pem = 22;  // one text size for every message
+      const float SPACE_EXTRA = 0.07f;  // words get a normal gap (the font's own space is a little tight at this size)
+      auto spacedWidth = [&](const char* t) {
+        int tw0 = 0; const char* p = t;
+        while (*p) { const char* q = strchr(p, ' '); int len = q ? (int)(q - p) : (int)strlen(p); char word[64]; snprintf(word, sizeof word, "%.*s", len, p);
+          tw0 += Canvas::ttfWidth(bold, word, pem); if (!q) break; tw0 += (int)(Canvas::advance(bold, ' ', pem) + SPACE_EXTRA * pem); p = q + 1; }
+        return tw0;
+      };
+      int ph = 42, tw = spacedWidth(buf), pw = tw + 58;
       int px0 = wx - 4, py0 = TILE_WEATHER.y + TILE_WEATHER.h - 24 - ph;
       c.roundRect((float)px0, (float)py0, (float)pw, (float)ph, ph / 2.f, 0x000000, 0.28f);
       float dx = px0 + 22, dy = py0 + ph / 2.f;
-      if (flake) {  // snowflake: three crossing strokes
+      if (isStormW && wet) {  // small lightning bolt
+        bolt(c, dx - 0.9f, dy - 19.8f, 0.45f);
+      } else if (flake) {  // snowflake: three crossing strokes
         for (int a2 = 0; a2 < 3; a2++) {
           float an = a2 * 3.14159265f / 3.f, ax = cosf(an) * 8.5f, ay = sinf(an) * 8.5f;
           c.capsule(dx - ax, dy - ay, dx + ax, dy + ay, 1.5f, dc);
@@ -458,7 +527,16 @@ void renderBase(Canvas& c, const RenderState& s) {
         c.circle(dx, dy + 3 - 2, 6.2f, dc);
         c.triangle(dx, dy - 12, dx - 5.6f, dy - 1.5f, dx + 5.6f, dy - 1.5f, dc);
       }
-      c.ttf(bold, px0 + 40, py0 + (int)((ph - Canvas::capHeight(bold, pem)) / 2), buf, pem, wet ? WHITE : GREY);
+      {  // draw word by word with the normal gap
+        int tx2 = px0 + 40, ty3 = py0 + (int)((ph - Canvas::capHeight(bold, pem)) / 2);
+        const char* p = buf;
+        while (*p) {
+          const char* q = strchr(p, ' '); int len = q ? (int)(q - p) : (int)strlen(p); char word[64]; snprintf(word, sizeof word, "%.*s", len, p);
+          tx2 += c.ttf(bold, tx2, ty3, word, pem, wet ? WHITE : GREY);
+          if (!q) break;
+          tx2 += (int)(Canvas::advance(bold, ' ', pem) + SPACE_EXTRA * pem); p = q + 1;
+        }
+      }
     }
     snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->temp));
     float em = 96;
@@ -492,8 +570,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   // humidity (top half) and wind (bottom half) share one box
   {
     const Rect& r = HW;
-    c.rect(r.x + 22, r.y + r.h / 2, r.w - 44, 1, 0xFFFFFF, 0.10f);
-    c.ttf(med, r.x + 22, r.y + 20, sv ? "FUKT" : "HUMIDITY", 17, LAB, 1.f, 0.08f);
+    c.ttf(med, r.x + 22, r.y + 20, sv ? "FUKTIGHET" : "HUMIDITY", 17, LAB, 1.f, 0.08f);
     c.ttf(med, r.x + 22, r.y + r.h / 2 + 18, sv ? "VIND" : "WIND", 17, LAB, 1.f, 0.08f);
     if (valid) {
       const float VE = 40;
@@ -531,7 +608,7 @@ void renderBase(Canvas& c, const RenderState& s) {
       char t1[8], t2[8];
       fmtMinutes(t1, sizeof t1, w->sunrise);
       fmtMinutes(t2, sizeof t2, w->sunset);
-      float cx = r.x + r.w / 2.f, base = r.y + 136, R = 128, SY = 0.80f;
+      float cx = r.x + r.w / 2.f, base = r.y + 130, R = 128, SY = 0.80f;  // arc sits a little higher so the sun dot clears the times
       float f = -1;
       int n = nowMin(s);
       if (n >= 0 && w->sunrise >= 0 && w->sunset > w->sunrise && n >= w->sunrise && n <= w->sunset) f = (float)(n - w->sunrise) / (w->sunset - w->sunrise);  // only by day: at night the arc stays faint
@@ -561,7 +638,7 @@ void renderBase(Canvas& c, const RenderState& s) {
         c.ttf(bold, (int)(cx - Canvas::ttfWidth(bold, buf, 32) / 2.f), vy2, buf, 32, WHITE);
         c.ttf(med, (int)(cx - Canvas::ttfWidth(med, cap, 18) / 2.f), vy2 + capH2 + 12, cap, 18, GREY);
       }
-      int ty2 = r.y + r.h - 22 - (int)Canvas::capHeight(bold, 22);
+      int ty2 = r.y + r.h - 20 - (int)Canvas::capHeight(bold, 22);
       c.ttf(bold, (int)(cx - R - Canvas::ttfWidth(bold, t1, 22) / 2.f), ty2, t1, 22, WHITE);
       c.ttf(bold, (int)(cx + R - Canvas::ttfWidth(bold, t2, 22) / 2.f), ty2, t2, 22, WHITE);
     }
@@ -575,7 +652,9 @@ void renderTime(Canvas& c, const RenderState& s) {
   Font* bold = fontHeavy();
   TimeGeom g = timeGeom(c, s.saver);
   float capH = Canvas::capHeight(bold, g.em);
-  const int Y = g.Y;
+  float capFull = Canvas::capHeight(bold, g.emFull);
+  const int Y = g.Y + (int)((capFull - capH) / 2.f + 0.5f);  // digits stay vertically centred where they were
+  const float Yc = (float)g.Y;                               // colon dots keep their exact place and size
   char t[5] = {char('0' + s.hour / 10), char('0' + s.hour % 10), char('0' + s.min / 10), char('0' + s.min % 10), 0};
   float e = easeOut(s.slide);
   const float TRAVEL = 36;
@@ -599,14 +678,14 @@ void renderTime(Canvas& c, const RenderState& s) {
     }
   }
   uint32_t acc = packf(curAcc);
-  float cx = sliding ? Lp.colonCx + (Ln.colonCx - Lp.colonCx) * e : Ln.colonCx, r = g.em * DOT_D / 2.f;
+  float cx = sliding ? Lp.colonCx + (Ln.colonCx - Lp.colonCx) * e : Ln.colonCx, r = g.emFull * DOT_D / 2.f;
   float pulse = 0.4f + 0.6f * (0.5f + 0.5f * cosf(s.subsec * 2 * 3.14159265f));
-  c.circle(cx, Y + capH * 0.30f, r, acc, pulse);
-  c.circle(cx, Y + capH * 0.70f, r, acc, pulse);
+  c.circle(cx, Yc + capFull * 0.30f, r, acc, pulse);
+  c.circle(cx, Yc + capFull * 0.70f, r, acc, pulse);
   if (s.slide < 1) {  // colon pops once when the minute changes: an expanding ring around each dot
     float ee = easeOut(s.slide);
-    c.ring(cx, Y + capH * 0.30f, r + 4 + ee * g.em * 0.13f, 2.2f, acc, (1 - ee) * 0.7f);
-    c.ring(cx, Y + capH * 0.70f, r + 4 + ee * g.em * 0.13f, 2.2f, acc, (1 - ee) * 0.7f);
+    c.ring(cx, Yc + capFull * 0.30f, r + 4 + ee * g.emFull * 0.13f, 2.2f, acc, (1 - ee) * 0.7f);
+    c.ring(cx, Yc + capFull * 0.70f, r + 4 + ee * g.emFull * 0.13f, 2.2f, acc, (1 - ee) * 0.7f);
   }
   if (s.hourFx < 1 && !s.saver) {  // on the hour: a soft shine sweeps across the digits
     float p = easeOut(s.hourFx);

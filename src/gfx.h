@@ -14,6 +14,7 @@ struct Canvas {
 
   // Global brightness 0..256 applied to every colour written (night dimming; the backlight is only on/off).
   static int dimQ;
+  static int textDimQ;  // if larger than dimQ, small text (em <= 30) is drawn with this brightness instead (0 = off)
   static float grain;  // film-grain amount used by roundRectV (0 = off)
   static uint32_t dimRgb(uint32_t rgb) {
     if (dimQ >= 256) return rgb;
