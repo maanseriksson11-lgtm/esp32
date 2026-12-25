@@ -321,15 +321,18 @@ void renderBase(Canvas& c, const RenderState& s) {
       else if (in < 0) snprintf(buf, sizeof buf, "%s all day", what);
       else { fmtIn(in); snprintf(buf, sizeof buf, "%s stops in %s", what, tm); }
       uint32_t dc = !wet ? DIM : (w->rainIsSnow ? 0xCFE8FF : 0x6FC3FF);
-      int ry = TILE_WEATHER.y + TILE_WEATHER.h - 50;
-      float dx = wx + 8, dy = ry + 12;  // small water-drop glyph
+      // own pill at the bottom of the tile, clearly separated from the temperature above it
+      int tw = Canvas::ttfWidth(bold, buf, 22), ph = 42, pw = tw + 62;
+      int px0 = wx - 4, py0 = TILE_WEATHER.y + TILE_WEATHER.h - 24 - ph;
+      c.roundRect((float)px0, (float)py0, (float)pw, (float)ph, ph / 2.f, 0x000000, 0.28f);
+      float dx = px0 + 22, dy = py0 + ph / 2.f - 2;  // water-drop glyph
       c.circle(dx, dy + 3, 6.2f, dc);
       c.triangle(dx, dy - 10, dx - 5.6f, dy + 0.5f, dx + 5.6f, dy + 0.5f, dc);
-      c.ttf(bold, wx + 24, ry, buf, 22, wet ? WHITE : GREY);
+      c.ttf(bold, px0 + 40, py0 + (int)((ph - Canvas::capHeight(bold, 22)) / 2), buf, 22, wet ? WHITE : GREY);
     }
     snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->temp));
-    float em = 106;
-    c.ttf(bold, wx - 4, TILE_WEATHER.y + TILE_WEATHER.h - 66 - (int)Canvas::capHeight(bold, em), buf, em, WHITE, 1.f, -0.03f);
+    float em = 96;
+    c.ttf(bold, wx - 4, TILE_WEATHER.y + TILE_WEATHER.h - 100 - (int)Canvas::capHeight(bold, em), buf, em, WHITE, 1.f, -0.03f);
   }
 
   // ---- bottom row: forecast, humidity, wind, sun
