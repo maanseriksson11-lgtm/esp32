@@ -313,8 +313,8 @@ void renderBase(Canvas& c, const RenderState& s) {
   Canvas::grain = 1.1f;  // fine film grain on the tile surfaces
   for (int i = 0; i < 6; i++) {
     const Rect& r = all[i];
-    uint32_t base = i == 1 ? wbase : Canvas::mix(0x242424, acc, 0.08f);
-    if (moment) base = Canvas::mix(base, 0xFF7A33, 0.12f);
+    uint32_t base = i == 1 ? wbase : Canvas::mix(0x242424, acc, 0.025f);
+    if (moment) base = Canvas::mix(base, 0xFF7A33, 0.10f);
     c.roundRectV((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, Canvas::mix(base, 0xFFFFFF, 0.05f), Canvas::mix(base, 0x000000, 0.12f));
   }
   Canvas::grain = 0;
@@ -364,7 +364,7 @@ void renderBase(Canvas& c, const RenderState& s) {
       else if (w->rainState == 2) { fmtIn(in); snprintf(buf, sizeof buf, "%s in %s", what, tm); if (in < 1) snprintf(buf, sizeof buf, "%s starting", what); }
       else if (in < 0) snprintf(buf, sizeof buf, "%s all day", what);
       else { fmtIn(in); snprintf(buf, sizeof buf, "%s stops in %s", what, tm); }
-      uint32_t dc = !wet ? DIM : (w->rainIsSnow ? 0xCFE8FF : 0x6FC3FF);
+      uint32_t dc = !wet ? DIM : Canvas::mix(acc, 0xFFFFFF, 0.3f);
       // own pill at the bottom of the tile, clearly separated from the temperature above it
       int tw = Canvas::ttfWidth(bold, buf, 22), ph = 42, pw = tw + 62;
       int px0 = wx - 4, py0 = TILE_WEATHER.y + TILE_WEATHER.h - 24 - ph;
@@ -380,7 +380,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   }
 
   // ---- bottom row: forecast, humidity, wind, sun
-  const uint32_t HUMC = 0x4FC3FF, SUNC = 0xFFC83D;
+  const uint32_t HUMC = Canvas::mix(acc, 0xFFFFFF, 0.25f), SUNC = HUMC;
   const float VEM = 54;
   const int VY = RH - 50;  // value baseline offset from tile top (leaves room for bars)
   auto vtop = [&](const Rect& r, float em) { return r.y + VY - (int)Canvas::capHeight(bold, em); };
@@ -399,6 +399,7 @@ void renderBase(Canvas& c, const RenderState& s) {
         c.ttf(med, (int)(cx - Canvas::ttfWidth(med, d == 0 ? "Today" : DAYS3[(s.wday + d) % 7], 17) / 2.f), r.y + 28,
               d == 0 ? "Today" : DAYS3[(s.wday + d) % 7], 17, d == 0 ? WHITE : GREY);
         icon(c, cx, r.y + 84, 52, w->fday[d].code, true, 0.5f);
+        c.desaturate((int)cx - 30, r.y + 52, 60, 60, 0.78f, Canvas::mix(acc, 0xFFFFFF, 0.55f), 0.6f);
         snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->fday[d].hi));
         c.ttf(heavy, (int)(cx - Canvas::ttfWidth(heavy, buf, 24) / 2.f), r.y + 118, buf, 24, WHITE);
         snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->fday[d].lo));
@@ -425,8 +426,8 @@ void renderBase(Canvas& c, const RenderState& s) {
       c.ring(cx, cy, R, 2.f, 0x4A4A4A);
       float a = (w->windDir + 180) * 3.14159265f / 180.f, dx = sinf(a), dy = -cosf(a);
       float tipx = cx + dx * (R - 4), tipy = cy + dy * (R - 4), tailx = cx - dx * (R - 8), taily = cy - dy * (R - 8);
-      c.capsule(tailx, taily, cx + dx * 4, cy + dy * 4, 2.2f, 0x3DDC97);
-      c.triangle(tipx, tipy, cx + dx * 4 - dy * 8, cy + dy * 4 + dx * 8, cx + dx * 4 + dy * 8, cy + dy * 4 - dx * 8, 0x3DDC97);
+      c.capsule(tailx, taily, cx + dx * 4, cy + dy * 4, 2.2f, 0xFFFFFF);
+      c.triangle(tipx, tipy, cx + dx * 4 - dy * 8, cy + dy * 4 + dx * 8, cx + dx * 4 + dy * 8, cy + dy * 4 - dx * 8, 0xFFFFFF);
     } else {
       // sun arc from sunrise to sunset with the sun dot at its current position
       char t1[8], t2[8];

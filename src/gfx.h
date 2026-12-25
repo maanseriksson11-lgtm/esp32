@@ -33,6 +33,8 @@ struct Canvas {
   // Frosted glass: blur what is already in the rounded rect, then tint it.
   void frost(float x, float y, float w, float h, float r, uint32_t tint, float tintA);
   void blend(int x, int y, uint32_t rgb, float a);
+  // Pull the colours inside a rect towards grey (amount 0..1), tinted by `tint` at tintAmt.
+  void desaturate(int x, int y, int w, int h, float amount, uint32_t tint, float tintAmt);
   void rect(int x, int y, int w, int h, uint32_t rgb, float a = 1.f);
   void circle(float cx, float cy, float r, uint32_t rgb, float a = 1.f);
   // Soft glow just outside a rounded rect (nothing is drawn inside it): quadratic falloff over `spread` px.

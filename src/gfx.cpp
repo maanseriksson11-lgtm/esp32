@@ -165,6 +165,22 @@ void Canvas::blend(int x, int y, uint32_t rgb, float a) {
   *p = packRaw(((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b);
 }
 
+void Canvas::desaturate(int x0, int y0, int rw, int rh, float amount, uint32_t tint, float tintAmt) {
+  for (int y = y0; y < y0 + rh; y++)
+    for (int x = x0; x < x0 + rw; x++) {
+      if (x < clipX0 || y < clipY0 || x >= clipX1 || y >= clipY1 || x < 0 || y < 0 || x >= w || y >= h) continue;
+      uint16_t* p = px + (size_t)y * w + x;
+      uint16_t d = *p;
+      float r = (d >> 8) & 0xF8, g = (d >> 3) & 0xFC, b = (d << 3) & 0xF8;
+      float lum = 0.3f * r + 0.59f * g + 0.11f * b;
+      float tr = (tint >> 16) & 255, tg = (tint >> 8) & 255, tb = tint & 255, tl = (0.3f * tr + 0.59f * tg + 0.11f * tb) + 1.f;
+      float k = lum / tl;  // tinted grey keeps the pixel's brightness
+      float gr = tr * k * tintAmt + lum * (1 - tintAmt), gg = tg * k * tintAmt + lum * (1 - tintAmt), gb = tb * k * tintAmt + lum * (1 - tintAmt);
+      int nr = (int)(r + (gr - r) * amount), ng = (int)(g + (gg - g) * amount), nb = (int)(b + (gb - b) * amount);
+      *p = packRaw((uint32_t)(nr < 0 ? 0 : nr > 255 ? 255 : nr) << 16 | (uint32_t)(ng < 0 ? 0 : ng > 255 ? 255 : ng) << 8 | (uint32_t)(nb < 0 ? 0 : nb > 255 ? 255 : nb));
+    }
+}
+
 void Canvas::rect(int x, int y, int rw, int rh, uint32_t rgb, float a) {
   for (int yy = y; yy < y + rh; yy++)
     for (int xx = x; xx < x + rw; xx++) blend(xx, yy, rgb, a);
