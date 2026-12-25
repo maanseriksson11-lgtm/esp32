@@ -12,9 +12,16 @@ struct Canvas {
   void setClip(int x0, int y0, int x1, int y1) { clipX0 = x0; clipY0 = y0; clipX1 = x1; clipY1 = y1; }
   void clearClip() { clipX0 = clipY0 = 0; clipX1 = clipY1 = 1 << 20; }
 
-  static uint16_t pack(uint32_t rgb) {
+  // Global brightness 0..256 applied to every colour written (night dimming; the backlight is only on/off).
+  static int dimQ;
+  static uint32_t dimRgb(uint32_t rgb) {
+    if (dimQ >= 256) return rgb;
+    return ((((rgb >> 16) & 255) * dimQ >> 8) << 16) | ((((rgb >> 8) & 255) * dimQ >> 8) << 8) | ((rgb & 255) * dimQ >> 8);
+  }
+  static uint16_t packRaw(uint32_t rgb) {
     return (uint16_t)(((rgb >> 8) & 0xF800) | ((rgb >> 5) & 0x07E0) | ((rgb >> 3) & 0x001F));
   }
+  static uint16_t pack(uint32_t rgb) { return packRaw(dimRgb(rgb)); }
   static uint32_t mix(uint32_t a, uint32_t b, float t);  // 0xRRGGBB lerp
 
   void gradient(uint32_t top, uint32_t bottom);

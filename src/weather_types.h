@@ -11,6 +11,9 @@ struct Weather {
   int code = 0;             // WMO weather code
   bool isDay = true;
   int sunrise = -1, sunset = -1;  // minutes after local midnight, -1 = unknown
+  int windDir = 0;          // degrees the wind comes FROM
+  int fcount = 0;           // number of forecast days (today first)
+  struct Day { int code = 0; float hi = 0, lo = 0; } fday[5];
   int utcOffset = 0;        // seconds, from Open-Meteo (DST aware at time of fetch)
 };
 

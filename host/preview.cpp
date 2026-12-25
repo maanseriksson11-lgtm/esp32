@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
     Weather w; w.sunrise = 8 * 60 + 41; w.sunset = 15 * 60 + 2; w.valid = true; w.hasLocation = true; w.code = k.code; w.isDay = k.day; w.temp = k.t;
     w.feels = k.t - 2; w.humidity = 78; w.wind = 14;
     strcpy(w.city, k.city);
+    w.windDir = 250; w.fcount = 5; int fc[5] = {k.code, 2, 63, 3, 0}; for (int d = 0; d < 5; d++) { w.fday[d].code = fc[d]; w.fday[d].hi = k.t + 3 - d; w.fday[d].lo = k.t - 4 - d; }
     RenderState s; s.snapSky = true; s.hasTime = true; s.hour = k.h; s.min = k.m; s.sec = k.s; s.wday = 4; s.mday = 25; s.mon = 11;
     s.weather = &w;
     renderClock(c, s);

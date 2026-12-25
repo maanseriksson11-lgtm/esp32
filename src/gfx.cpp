@@ -149,16 +149,19 @@ void Canvas::frost(float x, float y, float rw, float rh, float r, uint32_t tint,
   free(b);
 }
 
+int Canvas::dimQ = 256;
+
 void Canvas::blend(int x, int y, uint32_t rgb, float a) {
   if (x < clipX0 || y < clipY0 || x >= clipX1 || y >= clipY1 || x < 0 || y < 0 || x >= w || y >= h || a <= 0.003f) return;
   uint16_t* p = px + (size_t)y * w + x;
-  if (a >= 0.997f) { *p = pack(rgb); return; }
+  rgb = dimRgb(rgb);
+  if (a >= 0.997f) { *p = packRaw(rgb); return; }
   uint16_t d = *p;
   int dr = (d >> 8) & 0xF8, dg = (d >> 3) & 0xFC, db = (d << 3) & 0xF8;
   int r = (int)(dr + (((int)((rgb >> 16) & 255) - dr) * a));
   int g = (int)(dg + (((int)((rgb >> 8) & 255) - dg) * a));
   int b = (int)(db + (((int)(rgb & 255) - db) * a));
-  *p = pack(((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b);
+  *p = packRaw(((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b);
 }
 
 void Canvas::rect(int x, int y, int rw, int rh, uint32_t rgb, float a) {
