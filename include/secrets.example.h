@@ -11,8 +11,6 @@
 // #define LOCATION_LAT  59.33f
 // #define LOCATION_LON  18.07f
 
-// Optional: show Fahrenheit / mph instead of Celsius / km/h.
-// #define USE_IMPERIAL 1
 
 // Optional: turn off the weather animation (static screen, redrawn once per second).
 // #define DISABLE_ANIMATION 1
