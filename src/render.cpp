@@ -211,32 +211,43 @@ static void fmtMinutes(char* out, size_t n, int m) {
 }
 
 // Time geometry shared by the base and time layers. In screensaver mode the clock fills the screen.
-struct TimeGeom { float em, cell, colonW, x0; int Y; };
+// Digits are placed by their visible ink so the gap inside the hour pair equals the gap inside the minute
+// pair, with the colon exactly between the two pairs; the whole clock is centred in its area.
+struct TimeGeom { float em; int Y; float cx; };
+static const float GAP_D = 0.09f, GAP_C = 0.10f, DOT_D = 0.10f;  // digit gap, digit-to-colon gap, colon dot size (x em)
 static TimeGeom timeGeom(Canvas& c, bool saver) {
   Font* bold = fontHeavy();
-  auto measure = [&](float em, float& cell, float& colonW) {
-    cell = 0;
-    for (char d = '0'; d <= '9'; d++) cell = fmaxf(cell, Canvas::advance(bold, d, em));
-    cell -= em * 0.08f;
-    colonW = em * 0.24f;
-    return 4 * cell + colonW;
-  };
-  float cell, colonW;
-  float w100 = measure(100, cell, colonW);
-  float availW = saver ? (float)(c.w - 2 * 90) : (float)(TILE_TIME.w - 16);
-  float em = 100 * availW / w100;
+  float maxIw = 0;
+  for (char d = '0'; d <= '9'; d++) { float l, r; Canvas::inkBounds(bold, d, 100, &l, &r); if (r - l > maxIw) maxIw = r - l; }
+  float total100 = 4 * maxIw + 2 * GAP_D * 100 + 2 * GAP_C * 100 + DOT_D * 100;  // worst case (all widest digits)
+  float availW = saver ? (float)(c.w - 2 * 90) : (float)(TILE_TIME.w - 4);
+  float em = 100 * availW / total100;
   if (em > (saver ? 420.f : 300.f)) em = saver ? 420.f : 300.f;
   TimeGeom g;
   g.em = em;
-  float total = measure(em, g.cell, g.colonW);
   if (saver) {
-    g.x0 = (c.w - total) / 2.f - em * 0.03f;
+    g.cx = c.w / 2.f;
     g.Y = (int)((c.h - Canvas::capHeight(bold, em)) / 2.f);
   } else {
-    g.x0 = TILE_TIME.x + 10 - em * 0.05f;  // optical alignment with the greeting (no box: sits straight on the page)
+    g.cx = TILE_TIME.x + TILE_TIME.w / 2.f;  // centred on the page next to the weather box
     g.Y = TILE_TIME.y + 128;
   }
   return g;
+}
+
+struct TimeLayout { float pen[4]; float colonCx; };
+static void timeLayout(const TimeGeom& g, const char* t, TimeLayout& L) {
+  Font* bold = fontHeavy();
+  float l[4], r[4], iw[4];
+  for (int i = 0; i < 4; i++) { Canvas::inkBounds(bold, t[i], g.em, &l[i], &r[i]); iw[i] = r[i] - l[i]; }
+  float gd = g.em * GAP_D, gc = g.em * GAP_C, dd = g.em * DOT_D;
+  float total = iw[0] + gd + iw[1] + gc + dd + gc + iw[2] + gd + iw[3];
+  float x = g.cx - total / 2.f;
+  L.pen[0] = x - l[0];                x += iw[0] + gd;
+  L.pen[1] = x - l[1];                x += iw[1] + gc;
+  L.colonCx = x + dd / 2.f;           x += dd + gc;
+  L.pen[2] = x - l[2];                x += iw[2] + gd;
+  L.pen[3] = x - l[3];
 }
 
 
@@ -476,23 +487,27 @@ void renderTime(Canvas& c, const RenderState& s) {
   char t[5] = {char('0' + s.hour / 10), char('0' + s.hour % 10), char('0' + s.min / 10), char('0' + s.min % 10), 0};
   float e = easeOut(s.slide);
   const float TRAVEL = 36;
+  TimeLayout Ln;
+  timeLayout(g, t, Ln);
+  TimeLayout Lp = Ln;
+  bool sliding = s.slide < 1 && s.prevTime[0];
+  if (sliding) timeLayout(g, s.prevTime, Lp);  // positions glide from the old layout to the new one
   for (int i = 0; i < 4; i++) {
-    float px = g.x0 + (i < 2 ? i * g.cell : 2 * g.cell + g.colonW + (i - 2) * g.cell);
-    auto put = [&](char ch, float dy, float alpha) {
+    float penN = sliding ? Lp.pen[i] + (Ln.pen[i] - Lp.pen[i]) * e : Ln.pen[i];
+    auto put = [&](char ch, float dy, float alpha, float pen) {
       if (alpha <= 0.01f) return;
       char str[2] = {ch, 0};
-      float adv = Canvas::advance(bold, ch, g.em);
-      c.ttf(bold, (int)(px + (g.cell - adv) / 2), Y + (int)dy, str, g.em, WHITE, alpha, 0);
+      c.ttf(bold, (int)(pen + 0.5f), Y + (int)dy, str, g.em, WHITE, alpha, 0);
     };
-    if (s.slide < 1 && s.prevTime[0] && s.prevTime[i] != t[i]) {
-      put(s.prevTime[i], -e * TRAVEL, 1 - e);
-      put(t[i], (1 - e) * TRAVEL, e);
+    if (sliding && s.prevTime[i] != t[i]) {
+      put(s.prevTime[i], -e * TRAVEL, 1 - e, Lp.pen[i] + (Ln.pen[i] - Lp.pen[i]) * e);
+      put(t[i], (1 - e) * TRAVEL, e, penN);
     } else {
-      put(t[i], 0, 1.f);
+      put(t[i], 0, 1.f, penN);
     }
   }
   uint32_t acc = packf(curAcc);
-  float cx = g.x0 + 2 * g.cell + g.colonW / 2, r = g.em * 0.05f;
+  float cx = sliding ? Lp.colonCx + (Ln.colonCx - Lp.colonCx) * e : Ln.colonCx, r = g.em * DOT_D / 2.f;
   float pulse = 0.4f + 0.6f * (0.5f + 0.5f * cosf(s.subsec * 2 * 3.14159265f));
   c.circle(cx, Y + capH * 0.30f, r, acc, pulse);
   c.circle(cx, Y + capH * 0.70f, r, acc, pulse);
