@@ -19,6 +19,8 @@ struct RenderState {
   char prevTime[5] = "";     // previous HHMM digits, for the minute-change slide
   float slide = 1;           // 0..1 progress of the slide; 1 = finished
   bool snapSky = false;      // jump straight to the target sky colours (no easing)
+  bool saver = false;        // screensaver: only the big, dimmed clock
+  float hourFx = 1;          // 0..1 progress of the on-the-hour shine (1 = idle)
   const char* status = nullptr;  // if set: show this message instead of the weather panel
 };
 
