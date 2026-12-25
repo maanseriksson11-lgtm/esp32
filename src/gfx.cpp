@@ -189,7 +189,7 @@ void Canvas::glow(float x, float y, float rw, float rh, float r, float spread, u
       float d = sqrtf(dx * dx + dy * dy) - r;  // distance outside the edge
       if (d <= -1 || d >= spread) continue;
       float t = 1.f - (d < 0 ? 0.f : d) / spread;
-      blend(px_, py, rgb, strength * t * t);
+      blend(px_, py, rgb, strength * t * t * t);
     }
   }
 }
