@@ -234,7 +234,7 @@ static TimeGeom timeGeom(Canvas& c, bool saver) {
     g.Y = (int)((c.h - Canvas::capHeight(bold, em)) / 2.f);
   } else {
     g.x0 = TILE_TIME.x + PAD - em * 0.05f;  // optical alignment with the greeting
-    g.Y = TILE_TIME.y + 104;
+    g.Y = TILE_TIME.y + 114;
   }
   return g;
 }
@@ -321,19 +321,19 @@ void renderBase(Canvas& c, const RenderState& s) {
 
   // ---- time tile: city + date on top, big time, progress bar (drawn by renderTime)
   int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 18;
-  const int rightX = TILE_TIME.x + TILE_TIME.w - PAD;
+  const int rightX = TILE_TIME.x + TILE_TIME.w - 26;  // same 26 px inset as the greeting
   if (s.hasTime) {
     const char* greet = s.hour < 5 ? "Good night" : (s.hour < 12 ? "Good morning" : (s.hour < 18 ? "Good afternoon" : (s.hour < 22 ? "Good evening" : "Good night")));
     // big flowing script greeting on the left (white)
     if (moment) { greet = moment == 1 ? "Sunrise" : "Sunset"; }
-    c.ttf(hand, tx - 2, ty - 4, greet, GEM, moment ? 0xFFC58A : WHITE);
+    c.ttf(hand, tx - 9, ty + 10, greet, GEM, moment ? 0xFFC58A : WHITE);
     // city (with accent dot) and short date, right-aligned in two lines
     snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
-    c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 32, buf, 22, GREY);
+    c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 40, buf, 22, GREY);
     if (valid && w->hasLocation && w->city[0]) {
       int cw = Canvas::ttfWidth(bold, w->city, 24);
-      c.ttf(bold, rightX - cw, ty + 2, w->city, 24, WHITE);
-      c.circle(rightX - cw - 16, ty + 12, 5.5f, acc);
+      c.ttf(bold, rightX - cw, ty + 8, w->city, 24, WHITE);
+      c.circle(rightX - cw - 16, ty + 18, 5.5f, acc);
     }
   } else {
     c.ttf(bold, tx, TILE_TIME.y + 130, "Syncing time...", 54, GREY);
@@ -506,7 +506,7 @@ void renderTime(Canvas& c, const RenderState& s) {
 
   if (s.saver) return;
   // thin progress bar for the current minute
-  float bx0 = TILE_TIME.x + PAD, bx1 = TILE_TIME.x + TILE_TIME.w - PAD, by = TILE_TIME.y + TILE_TIME.h - 38;
+  float bx0 = TILE_TIME.x + PAD, bx1 = TILE_TIME.x + TILE_TIME.w - PAD, by = TILE_TIME.y + TILE_TIME.h - 30;
   c.capsule(bx0, by, bx1, by, 3, 0x3A3A3A);
   float f = (s.sec + s.subsec) / 60.f;
   if (f > 1) f = 1;
