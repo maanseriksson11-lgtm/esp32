@@ -15,6 +15,12 @@ struct Canvas {
   static uint32_t mix(uint32_t a, uint32_t b, float t);  // 0xRRGGBB lerp
 
   void gradient(uint32_t top, uint32_t bottom);
+  // Vertical multi-stop gradient (pos 0..1 from top), dithered.
+  void gradientStops(const uint32_t* cols, const float* pos, int n);
+  // Outline of a rounded rect (centred on the edge), thickness t.
+  void roundRectStroke(float x, float y, float w, float h, float r, float t, uint32_t rgb, float a = 1.f);
+  // Frosted glass: blur what is already in the rounded rect, then tint it.
+  void frost(float x, float y, float w, float h, float r, uint32_t tint, float tintA);
   void blend(int x, int y, uint32_t rgb, float a);
   void rect(int x, int y, int w, int h, uint32_t rgb, float a = 1.f);
   void circle(float cx, float cy, float r, uint32_t rgb, float a = 1.f);

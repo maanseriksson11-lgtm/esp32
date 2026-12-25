@@ -35,7 +35,9 @@ static void palette(Kind k, Sky& day, Sky& night) {
 
 static int hhmm(int h, int m) { return h * 60 + m; }
 
-static void theme(const RenderState& s, uint32_t& top, uint32_t& bot) {
+struct Theme { uint32_t top, bot; float light, glow; Kind kind; };
+
+static Theme theme(const RenderState& s) {
   const Weather* w = s.weather;
   Kind k = (w && w->valid) ? kindOf(w->code) : CLEAR;
   Sky day, night;
@@ -54,11 +56,104 @@ static void theme(const RenderState& s, uint32_t& top, uint32_t& bot) {
     glow = a > b ? a : b;
   }
   float warm = (k == CLEAR || k == PARTLY) ? 0.75f : (k == CLOUDY ? 0.35f : (k == SNOWY || k == FOG ? 0.3f : 0.15f));
-  top = Canvas::mix(night.top, day.top, light);
-  bot = Canvas::mix(night.bot, day.bot, light);
+  Theme t;
+  t.kind = k;
+  t.light = light;
+  t.glow = glow * warm;
+  t.top = Canvas::mix(night.top, day.top, light);
+  t.bot = Canvas::mix(night.bot, day.bot, light);
   // golden hour: orange/pink horizon, slightly purple zenith
-  bot = Canvas::mix(bot, 0xFF8A4A, glow * warm);
-  top = Canvas::mix(top, 0x5A3F8F, glow * warm * 0.45f);
+  t.bot = Canvas::mix(t.bot, 0xFF8A4A, t.glow);
+  t.top = Canvas::mix(t.top, 0x5A3F8F, t.glow * 0.45f);
+  return t;
+}
+
+// The sky colours ease towards their target so weather changes fade instead of jumping.
+static float curTop[3], curBot[3];
+static bool haveCur = false, settled = true;
+bool skySettled() { return settled; }
+
+static void unpack(uint32_t c, float* o) { o[0] = (c >> 16) & 255; o[1] = (c >> 8) & 255; o[2] = c & 255; }
+static uint32_t packf(const float* o) { return ((uint32_t)(o[0] + 0.5f) << 16) | ((uint32_t)(o[1] + 0.5f) << 8) | (uint32_t)(o[2] + 0.5f); }
+
+static void easeSky(const Theme& t, bool snap) {
+  float tt[3], tb[3];
+  unpack(t.top, tt);
+  unpack(t.bot, tb);
+  if (snap || !haveCur) {
+    for (int i = 0; i < 3; i++) { curTop[i] = tt[i]; curBot[i] = tb[i]; }
+    haveCur = true;
+    settled = true;
+    return;
+  }
+  float maxd = 0;
+  for (int i = 0; i < 3; i++) {
+    curTop[i] += (tt[i] - curTop[i]) * 0.3f;
+    curBot[i] += (tb[i] - curBot[i]) * 0.3f;
+    float d1 = fabsf(tt[i] - curTop[i]), d2 = fabsf(tb[i] - curBot[i]);
+    maxd = fmaxf(maxd, fmaxf(d1, d2));
+  }
+  settled = maxd < 1.5f;
+  if (settled) for (int i = 0; i < 3; i++) { curTop[i] = tt[i]; curBot[i] = tb[i]; }
+}
+
+// ---- sun and moon ------------------------------------------------------------------------------
+static const float PI_F = 3.14159265f;
+static const int HORIZON_Y = 400;
+
+static void sunGlow(Canvas& c, float x, float y, float R, uint32_t col, float strength) {
+  int x0 = (int)fmaxf(0, x - R), x1 = (int)fminf(c.w - 1, x + R), y0 = (int)fmaxf(0, y - R), y1 = (int)fminf(c.h - 1, y + R);
+  for (int py = y0; py <= y1; py++)
+    for (int px = x0; px <= x1; px++) {
+      float dx = px + 0.5f - x, dy = py + 0.5f - y;
+      float t = 1.f - sqrtf(dx * dx + dy * dy) / R;
+      if (t > 0) c.blend(px, py, col, strength * t * t);
+    }
+}
+
+static void drawSun(Canvas& c, float x, float y, float elev, float vis) {
+  if (vis <= 0.01f) return;
+  float low = 1.f - fminf(elev * 3.f, 1.f);                    // 1 near the horizon
+  uint32_t col = Canvas::mix(0xFFE7A0, 0xFF8F45, low);
+  sunGlow(c, x, y, 300 + 80 * low, col, 0.50f * vis);
+  sunGlow(c, x, y, 120, 0xFFF6DA, 0.45f * vis);
+  if (vis > 0.6f) {
+    c.circle(x, y, 31, Canvas::mix(0xFFF3C8, 0xFFB868, low), 1.f);
+  }
+}
+
+static double julian(int y, int m, int d, double hour) {
+  if (m <= 2) { y--; m += 12; }
+  int A = y / 100, B = 2 - A + A / 4;
+  return floor(365.25 * (y + 4716)) + floor(30.6001 * (m + 1)) + d + B - 1524.5 + hour / 24.0;
+}
+
+// phase 0 = new, 0.5 = full
+static float moonPhase(const RenderState& s) {
+  double age = fmod(julian(s.year, s.mon + 1, s.mday, s.hour + s.min / 60.0) - 2451550.26, 29.530588853);
+  if (age < 0) age += 29.530588853;
+  return (float)(age / 29.530588853);
+}
+
+static void drawMoon(Canvas& c, float x, float y, float phase, float vis) {
+  if (vis <= 0.01f) return;
+  sunGlow(c, x, y, 170, 0xBFD0FF, 0.22f * vis);
+  const float R = 29;
+  float ct = cosf(2 * PI_F * phase);
+  bool waxing = phase < 0.5f;
+  for (int py = (int)(y - R - 2); py <= (int)(y + R + 2); py++)
+    for (int px = (int)(x - R - 2); px <= (int)(x + R + 2); px++) {
+      float dx = px + 0.5f - x, dy = py + 0.5f - y;
+      float d = sqrtf(dx * dx + dy * dy);
+      float disc = fminf(fmaxf(R - d + 0.5f, 0.f), 1.f);
+      if (disc <= 0) continue;
+      float ny = dy / R, nx = dx / R;
+      float xt = ct * sqrtf(fmaxf(1 - ny * ny, 0.f));
+      float edge = waxing ? (nx - xt) : (-nx - xt);       // > 0 on the lit side
+      float lit = fminf(fmaxf(edge * R * 0.5f + 0.5f, 0.f), 1.f);
+      float a = disc * (0.12f + 0.88f * lit) * vis;       // faint earthshine on the dark part
+      c.blend(px, py, Canvas::mix(0x8FA0C8, 0xFFF3C4, lit), a);
+    }
 }
 
 // ---- icons -------------------------------------------------------------------------------------
@@ -150,52 +245,70 @@ static int centerX(Canvas& c, Font* f, const char* s, float em, float track = 0)
   return (c.w - Canvas::ttfWidth(f, s, em, track)) / 2;
 }
 
-void renderClock(Canvas& c, const RenderState& s) {
+// Clock geometry (shared by the base layer, which reserves nothing, and the time layer)
+static const float EM = 300;
+static const int CLOCK_Y = 112;
+
+void renderBase(Canvas& c, const RenderState& s) {
   const Weather* w = s.weather;
   Font* bold = fontBold();
   Font* med = fontMedium();
-  uint32_t top, bot;
-  theme(s, top, bot);
-  c.gradient(top, bot);
-  // soft darkening behind the weather panel so white text stays readable on bright skies
-  c.rect(0, 380, c.w, c.h - 380, 0x000000, 0.14f);
+  Theme th = theme(s);
+  easeSky(th, s.snapSky);
   char buf[96];
 
-  // date, centred like a phone lock screen
+  // ---- sky: deeper at the zenith, lighter and hazier towards the horizon, darker below it
+  uint32_t top = packf(curTop), bot = packf(curBot);
+  uint32_t cols[4] = {top, Canvas::mix(top, bot, 0.55f), bot, Canvas::mix(bot, 0x000000, 0.4f)};
+  float pos[4] = {0.f, 0.42f, 0.70f, 1.f};
+  c.gradientStops(cols, pos, 4);
+  bool night = th.light < 0.5f;
+  uint32_t hazeCol = night ? Canvas::mix(bot, 0x9FB4FF, 0.5f) : Canvas::mix(0xFFFFFF, 0xFFB070, th.glow);
+  for (int dy = -150; dy <= 40; dy++) {  // horizon haze band
+    float t = dy < 0 ? 1.f + dy / 150.f : 1.f - dy / 40.f;
+    c.rect(0, HORIZON_Y + dy, c.w, 1, hazeCol, (night ? 0.06f : 0.13f) * t * t);
+  }
+
+  // ---- sun or moon travelling across the sky
+  if (w && w->valid) {
+    float vis = (th.kind == CLEAR) ? 1.f : (th.kind == PARTLY ? 0.8f : (th.kind == CLOUDY ? 0.18f : 0.08f));
+    int now = hhmm(s.hour, s.min);
+    bool known = s.hasTime && w->sunrise >= 0 && w->sunset >= 0 && w->sunset > w->sunrise;
+    float f;  // 0..1 along the arc
+    bool sunUp;
+    if (known) {
+      if (now >= w->sunrise && now <= w->sunset) { sunUp = true; f = (now - w->sunrise) / (float)(w->sunset - w->sunrise); }
+      else {
+        sunUp = false;
+        int len = 24 * 60 - (w->sunset - w->sunrise);
+        int since = now >= w->sunset ? now - w->sunset : now + 24 * 60 - w->sunset;
+        f = since / (float)len;
+      }
+    } else { sunUp = w->isDay; f = 0.5f; }
+    float x = 110 + f * (c.w - 220), elev = sinf(PI_F * f);
+    float y = HORIZON_Y + 10 - elev * 250;
+    if (sunUp) drawSun(c, x, y, elev, vis);
+    else drawMoon(c, x, y, moonPhase(s), vis < 0.5f ? vis * 0.6f : vis);
+  }
+
+  // ---- date, centred like a phone lock screen
   if (s.hasTime) {
     snprintf(buf, sizeof buf, "%s %d %s", DAYS[s.wday % 7], s.mday, MONTHS[s.mon % 12]);
     c.ttf(med, centerX(c, med, buf, 40), 30, buf, 40, SOFT);
-  }
-
-  // time: tabular digit cells so nothing jitters when the digits change
-  const float EM = 300;
-  float cell = 0;
-  for (char d = '0'; d <= '9'; d++) cell = fmaxf(cell, Canvas::advance(bold, d, EM));
-  cell -= EM * 0.09f;
-  float colonW = EM * 0.26f;
-  float total = 4 * cell + colonW;
-  float x = (c.w - total) / 2;
-  const int Y = 112;
-  float capH = Canvas::capHeight(bold, EM);
-  if (s.hasTime) {
-    char t[5] = {char('0' + s.hour / 10), char('0' + s.hour % 10), char('0' + s.min / 10), char('0' + s.min % 10), 0};
-    for (int i = 0; i < 4; i++) {
-      float px = x + (i < 2 ? i * cell : 2 * cell + colonW + (i - 2) * cell);
-      char ch[2] = {t[i], 0};
-      float adv = Canvas::advance(bold, ch[0], EM);
-      c.ttf(bold, (int)(px + (cell - adv) / 2 ), Y, ch, EM, WHITE);
-    }
-    float cx = x + 2 * cell + colonW / 2, r = EM * 0.032f;
-    bool on = (s.sec % 2) == 0;
-    c.circle(cx, Y + capH * 0.30f, r, WHITE, on ? 1.f : 0.3f);
-    c.circle(cx, Y + capH * 0.70f, r, WHITE, on ? 1.f : 0.3f);
   } else {
     const char* m = "Syncing time...";
-    c.ttf(med, centerX(c, med, m, 70), Y + (int)capH / 2 - 25, m, 70, SOFT);
+    c.ttf(med, centerX(c, med, m, 70), CLOCK_Y + 80, m, 70, SOFT);
   }
 
-  // bottom panel
+  // ---- frosted glass weather panel
   const int PY = 405;
+  const float GX = 32, GY = PY - 24, GW = 960, GH = 206, GR = 30;
+  for (int i = 3; i >= 1; i--)  // soft shadow
+    c.roundRect(GX - i * 3, GY + 5 - i * 2, GW + i * 6, GH + i * 6, GR + i * 3, 0x000000, 0.035f);
+  c.frost(GX, GY, GW, GH, GR, 0x13264A, 0.17f);
+  c.roundRect(GX, GY, GW, GH * 0.5f, GR, 0xFFFFFF, 0.05f);  // faint sheen on the upper half
+  c.roundRectStroke(GX + 0.5f, GY + 0.5f, GW - 1, GH - 1, GR, 1.6f, 0xFFFFFF, 0.28f);
+
   if (s.status) {
     c.ttf(med, centerX(c, med, s.status, 44), PY + 60, s.status, 44, SOFT);
     return;
@@ -221,4 +334,46 @@ void renderClock(Canvas& c, const RenderState& s) {
   snprintf(buf, sizeof buf, "Humidity %d%%  \xC2\xB7  Wind %d %s", w->humidity, (int)lroundf(w->wind),
            s.imperial ? "mph" : "km/h");
   c.ttf(med, tx, PY + 148, buf, 28, SOFT);
+}
+
+static float easeOut(float t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return 1 - (1 - t) * (1 - t) * (1 - t); }
+
+void renderTime(Canvas& c, const RenderState& s) {
+  if (!s.hasTime) return;
+  Font* bold = fontBold();
+  // tabular digit cells so nothing jitters when the digits change
+  float cell = 0;
+  for (char d = '0'; d <= '9'; d++) cell = fmaxf(cell, Canvas::advance(bold, d, EM));
+  cell -= EM * 0.09f;
+  float colonW = EM * 0.26f;
+  float total = 4 * cell + colonW;
+  float x = (c.w - total) / 2;
+  float capH = Canvas::capHeight(bold, EM);
+  char t[5] = {char('0' + s.hour / 10), char('0' + s.hour % 10), char('0' + s.min / 10), char('0' + s.min % 10), 0};
+  float e = easeOut(s.slide);
+  const float TRAVEL = 46;
+  for (int i = 0; i < 4; i++) {
+    float px = x + (i < 2 ? i * cell : 2 * cell + colonW + (i - 2) * cell);
+    auto put = [&](char ch, float dy, float alpha) {
+      if (alpha <= 0.01f) return;
+      char str[2] = {ch, 0};
+      float adv = Canvas::advance(bold, ch, EM);
+      c.ttf(bold, (int)(px + (cell - adv) / 2), CLOCK_Y + (int)dy, str, EM, WHITE, alpha);
+    };
+    if (s.slide < 1 && s.prevTime[0] && s.prevTime[i] != t[i]) {
+      put(s.prevTime[i], -e * TRAVEL, 1 - e);       // old digit rises and fades
+      put(t[i], (1 - e) * TRAVEL, e);               // new digit rises into place
+    } else {
+      put(t[i], 0, 1.f);
+    }
+  }
+  float cx = x + 2 * cell + colonW / 2, r = EM * 0.032f;
+  float pulse = 0.35f + 0.65f * (0.5f + 0.5f * cosf(s.subsec * 2 * PI_F));
+  c.circle(cx, CLOCK_Y + capH * 0.30f, r, WHITE, pulse);
+  c.circle(cx, CLOCK_Y + capH * 0.70f, r, WHITE, pulse);
+}
+
+void renderClock(Canvas& c, const RenderState& s) {
+  renderBase(c, s);
+  renderTime(c, s);
 }
