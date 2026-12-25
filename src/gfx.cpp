@@ -150,6 +150,7 @@ void Canvas::frost(float x, float y, float rw, float rh, float r, uint32_t tint,
 }
 
 int Canvas::dimQ = 256;
+float Canvas::grain = 0;
 
 void Canvas::blend(int x, int y, uint32_t rgb, float a) {
   if (x < clipX0 || y < clipY0 || x >= clipX1 || y >= clipY1 || x < 0 || y < 0 || x >= w || y >= h || a <= 0.003f) return;
@@ -210,6 +211,7 @@ void Canvas::roundRectV(float x, float y, float rw, float rh, float r, uint32_t 
       float cov = clamp01(r - sqrtf(dx * dx + dy * dy) + 0.5f);
       if (cov <= 0.003f) continue;
       float d = (bayer[py & 3][px_ & 3] + 0.5f) / 16.f - 0.5f;  // dither hides banding on RGB565
+      if (grain > 0) { uint32_t hsh = (uint32_t)px_ * 73856093u ^ (uint32_t)py * 19349663u; hsh ^= hsh >> 13; hsh *= 0x5bd1e995u; hsh ^= hsh >> 15; d += ((hsh & 255) / 255.f - 0.5f) * grain; }
       blend(px_, py, packRgb((int)(fr + d * 8 + 0.5f), (int)(fg + d * 4 + 0.5f), (int)(fb + d * 8 + 0.5f)), cov);
     }
   }
@@ -286,7 +288,7 @@ void Canvas::crescent(float cx, float cy, float r, float cdx, float cdy, float c
 
 // ---- TrueType text (stb_truetype) ---------------------------------------------------------------
 struct Font { stbtt_fontinfo info; };
-static Font F_BOLD, F_MED, F_HAND;
+static Font F_BOLD, F_MED, F_HAND, F_HEAVY;
 static bool fontsReady = false;
 
 static void initFonts() {
@@ -294,11 +296,13 @@ static void initFonts() {
   stbtt_InitFont(&F_BOLD.info, font_bold, 0);
   stbtt_InitFont(&F_MED.info, font_medium, 0);
   stbtt_InitFont(&F_HAND.info, font_hand, 0);
+  stbtt_InitFont(&F_HEAVY.info, font_heavy, 0);
   fontsReady = true;
 }
 Font* fontBold() { initFonts(); return &F_BOLD; }
 Font* fontMedium() { initFonts(); return &F_MED; }
 Font* fontHand() { initFonts(); return &F_HAND; }
+Font* fontHeavy() { initFonts(); return &F_HEAVY; }
 
 // Small glyph-bitmap cache: the same big digits are redrawn every second.
 struct CacheEntry { const Font* f; int cp; float em; unsigned char* bmp; bool used; int w, h, ox, oy; };

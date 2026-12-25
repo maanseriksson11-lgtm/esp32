@@ -14,6 +14,7 @@ struct Canvas {
 
   // Global brightness 0..256 applied to every colour written (night dimming; the backlight is only on/off).
   static int dimQ;
+  static float grain;  // film-grain amount used by roundRectV (0 = off)
   static uint32_t dimRgb(uint32_t rgb) {
     if (dimQ >= 256) return rgb;
     return ((((rgb >> 16) & 255) * dimQ >> 8) << 16) | ((((rgb >> 8) & 255) * dimQ >> 8) << 8) | ((rgb & 255) * dimQ >> 8);
@@ -55,3 +56,4 @@ struct Canvas {
 Font* fontBold();    // Poppins SemiBold
 Font* fontMedium();  // Poppins Medium
 Font* fontHand();    // Sacramento (flowing script)
+Font* fontHeavy();   // Poppins ExtraBold, digits and punctuation only

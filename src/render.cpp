@@ -64,20 +64,33 @@ static float moonPhase(const RenderState& s) {  // 0 = new, 0.5 = full
 }
 
 // ---- icons -------------------------------------------------------------------------------------
+// Sticker style: every shape gets a soft dark outline, thicker rounder forms.
+static const uint32_t OUTLINE = 0x0C1018;
+static const float OUT_A = 0.55f;
+
 static void cloud(Canvas& c, float cx, float cy, float s, uint32_t col) {
-  c.capsule(cx - 30 * s, cy + 14 * s, cx + 30 * s, cy + 14 * s, 16 * s, col);
-  c.circle(cx - 14 * s, cy + 0 * s, 19 * s, col);
-  c.circle(cx + 8 * s, cy - 10 * s, 26 * s, col);
+  float o = 4.5f * s;
+  c.capsule(cx - 30 * s, cy + 14 * s, cx + 30 * s, cy + 14 * s, 17 * s + o, OUTLINE, OUT_A);
+  c.circle(cx - 14 * s, cy, 20 * s + o, OUTLINE, OUT_A);
+  c.circle(cx + 8 * s, cy - 10 * s, 27 * s + o, OUTLINE, OUT_A);
+  c.capsule(cx - 30 * s, cy + 14 * s, cx + 30 * s, cy + 14 * s, 17 * s, col);
+  c.circle(cx - 14 * s, cy, 20 * s, col);
+  c.circle(cx + 8 * s, cy - 10 * s, 27 * s, col);
+  // soft shading under the belly and a bright cap on top
+  c.capsule(cx - 26 * s, cy + 26 * s, cx + 26 * s, cy + 26 * s, 5 * s, Canvas::mix(col, 0x000000, 0.18f), 0.55f);
+  c.circle(cx + 2 * s, cy - 24 * s, 7 * s, 0xFFFFFF, 0.28f);
 }
 
 static void sun(Canvas& c, float cx, float cy, float s) {
-  c.circle(cx, cy, 34 * s, GOLD, 0.18f);
-  c.circle(cx, cy, 22 * s, GOLD);
-  for (int i = 0; i < 8; i++) {
+  c.circle(cx, cy, 36 * s, GOLD, 0.16f);
+  for (int i = 0; i < 8; i++) {  // short chunky rays
     float a = i * 3.14159265f / 4;
-    c.capsule(cx + cosf(a) * 32 * s, cy + sinf(a) * 32 * s, cx + cosf(a) * 42 * s, cy + sinf(a) * 42 * s,
-              3.2f * s, GOLD);
+    c.capsule(cx + cosf(a) * 33 * s, cy + sinf(a) * 33 * s, cx + cosf(a) * 42 * s, cy + sinf(a) * 42 * s, 6.2f * s + 2.f * s, OUTLINE, 0.35f);
+    c.capsule(cx + cosf(a) * 33 * s, cy + sinf(a) * 33 * s, cx + cosf(a) * 42 * s, cy + sinf(a) * 42 * s, 5.2f * s, GOLD);
   }
+  c.circle(cx, cy, 25 * s, OUTLINE, 0.4f);
+  c.circle(cx, cy, 23 * s, GOLD);
+  c.circle(cx - 7 * s, cy - 8 * s, 8 * s, 0xFFFFFF, 0.38f);  // glossy highlight
 }
 
 static const float PI_F = 3.14159265f;
@@ -103,15 +116,17 @@ static void moon(Canvas& c, float x, float y, float s, float phase) {
 static void drops(Canvas& c, float cx, float cy, float s, bool heavy) {
   int n = heavy ? 4 : 3;
   for (int i = 0; i < n; i++) {
-    float x = cx + (i - (n - 1) / 2.f) * 18 * s, y = cy + 34 * s + (i % 2) * 6 * s;
-    c.capsule(x, y, x - 5 * s, y + 14 * s, 3.2f * s, RAIN);
+    float x = cx + (i - (n - 1) / 2.f) * 19 * s, y = cy + 38 * s + (i % 2) * 6 * s;
+    c.capsule(x, y, x - 6 * s, y + 15 * s, 5.4f * s, OUTLINE, 0.45f);
+    c.capsule(x, y, x - 6 * s, y + 15 * s, 4.4f * s, RAIN);
   }
 }
 
 static void flakes(Canvas& c, float cx, float cy, float s) {
   for (int i = 0; i < 3; i++) {
-    float x = cx + (i - 1) * 20 * s, y = cy + 38 * s + (i % 2) * 8 * s;
-    c.circle(x, y, 4.2f * s, SNOW);
+    float x = cx + (i - 1) * 21 * s, y = cy + 40 * s + (i % 2) * 8 * s;
+    c.circle(x, y, 6.6f * s, OUTLINE, 0.45f);
+    c.circle(x, y, 5.4f * s, SNOW);
   }
 }
 
@@ -198,7 +213,7 @@ static void fmtMinutes(char* out, size_t n, int m) {
 // Time geometry shared by the base and time layers. In screensaver mode the clock fills the screen.
 struct TimeGeom { float em, cell, colonW, x0; int Y; };
 static TimeGeom timeGeom(Canvas& c, bool saver) {
-  Font* bold = fontBold();
+  Font* bold = fontHeavy();
   auto measure = [&](float em, float& cell, float& colonW) {
     cell = 0;
     for (char d = '0'; d <= '9'; d++) cell = fmaxf(cell, Canvas::advance(bold, d, em));
@@ -264,6 +279,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   Font* bold = fontBold();
   Font* med = fontMedium();
   Font* hand = fontHand();
+  Font* heavy = fontHeavy();
   bool valid = w && w->valid;
   bool day = !valid || w->isDay;
   Kind k = valid ? kindOf(w->code) : CLEAR;
@@ -292,14 +308,16 @@ void renderBase(Canvas& c, const RenderState& s) {
   for (int i = 0, x = 32; i < 4; i++) { stats[i] = Rect{x, RY, WID[i], RH}; x += WID[i] + 16; }
   // raised tiles: soft dark shadow underneath, lighter tile body fading slightly darker towards the bottom
   Rect all[6] = {TILE_TIME, TILE_WEATHER, stats[0], stats[1], stats[2], stats[3]};
-  uint32_t wbase = Canvas::mix(TILE, acc, 0.22f);
+  uint32_t wbase = Canvas::mix(TILE, acc, 0.30f);
   for (int i = 0; i < 6; i++) { const Rect& r = all[i]; c.glow((float)r.x, (float)r.y + 12, (float)r.w, (float)r.h, TILE_R, 34, 0x000000, 0.85f); }
+  Canvas::grain = 1.1f;  // fine film grain on the tile surfaces
   for (int i = 0; i < 6; i++) {
     const Rect& r = all[i];
-    uint32_t base = i == 1 ? wbase : 0x242424;
+    uint32_t base = i == 1 ? wbase : Canvas::mix(0x242424, acc, 0.08f);
     if (moment) base = Canvas::mix(base, 0xFF7A33, 0.12f);
     c.roundRectV((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, Canvas::mix(base, 0xFFFFFF, 0.05f), Canvas::mix(base, 0x000000, 0.12f));
   }
+  Canvas::grain = 0;
 
   // ---- time tile: city + date on top, big time, progress bar (drawn by renderTime)
   int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 18;
@@ -358,7 +376,7 @@ void renderBase(Canvas& c, const RenderState& s) {
     }
     snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->temp));
     float em = 96;
-    c.ttf(bold, wx - 4, TILE_WEATHER.y + TILE_WEATHER.h - 100 - (int)Canvas::capHeight(bold, em), buf, em, WHITE, 1.f, -0.03f);
+    c.ttf(heavy, wx - 4, TILE_WEATHER.y + TILE_WEATHER.h - 100 - (int)Canvas::capHeight(bold, em), buf, em, WHITE, 1.f, -0.03f);
   }
 
   // ---- bottom row: forecast, humidity, wind, sun
@@ -369,7 +387,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   for (int i = 0; i < 4; i++) {
     const Rect& r = stats[i];
     const char* label = i == 0 ? "FORECAST" : (i == 1 ? "HUMIDITY" : (i == 2 ? "WIND" : "SUN"));
-    if (i) c.ttf(med, r.x + 24, r.y + 26, label, 18, DIM, 1.f, 0.09f);
+    if (i) c.ttf(med, r.x + 24, r.y + 25, label, 20, 0x8E8E8E, 1.f, 0.08f);
     if (!valid) { if (i) c.ttf(bold, r.x + 24, vtop(r, VEM), "-", VEM, DIM); continue; }
     if (i == 0) {
       // five columns: weekday, icon, high, low; today gets a soft pill
@@ -382,26 +400,26 @@ void renderBase(Canvas& c, const RenderState& s) {
               d == 0 ? "Today" : DAYS3[(s.wday + d) % 7], 17, d == 0 ? WHITE : GREY);
         icon(c, cx, r.y + 84, 52, w->fday[d].code, true, 0.5f);
         snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->fday[d].hi));
-        c.ttf(bold, (int)(cx - Canvas::ttfWidth(bold, buf, 24) / 2.f), r.y + 118, buf, 24, WHITE);
+        c.ttf(heavy, (int)(cx - Canvas::ttfWidth(heavy, buf, 24) / 2.f), r.y + 118, buf, 24, WHITE);
         snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->fday[d].lo));
         c.ttf(med, (int)(cx - Canvas::ttfWidth(med, buf, 20) / 2.f), r.y + 150, buf, 20, GREY);
       }
     } else if (i == 1) {
       snprintf(buf, sizeof buf, "%d", w->humidity);
       float em = VEM;
-      while (em > 30 && Canvas::ttfWidth(bold, buf, em, -0.02f) + em * 0.55f > r.w - 40) em -= 2;
-      int bw = c.ttf(bold, r.x + 24, vtop(r, em), buf, em, WHITE, 1.f, -0.02f);
+      while (em > 30 && Canvas::ttfWidth(heavy, buf, em, -0.02f) + em * 0.55f > r.w - 40) em -= 2;
+      int bw = c.ttf(heavy, r.x + 24, vtop(r, em), buf, em, WHITE, 1.f, -0.02f);
       c.ttf(bold, r.x + 24 + bw + 3, vtop(r, em) + (int)(Canvas::capHeight(bold, em) - Canvas::capHeight(bold, em * 0.5f)), "%", em * 0.5f, HUMC);
       float bx0 = r.x + 24, bx1 = r.x + r.w - 24, by = r.y + RH - 28;
       c.capsule(bx0, by, bx1, by, 3, 0x3A3A3A);
       float f = fminf(fmaxf(w->humidity / 100.f, 0.f), 1.f);
       if (f > 0.02f) c.capsule(bx0, by, bx0 + (bx1 - bx0) * f, by, 3, HUMC);
     } else if (i == 2) {
-      c.ttf(med, r.x + 24 + Canvas::ttfWidth(med, label, 18, 0.09f) + 10, r.y + 26, s.imperial ? "mph" : "km/h", 18, DIM);
+      c.ttf(med, r.x + 24 + Canvas::ttfWidth(med, label, 20, 0.08f) + 10, r.y + 25, s.imperial ? "mph" : "km/h", 20, 0x8E8E8E);
       snprintf(buf, sizeof buf, "%d", (int)lroundf(w->wind));
       float em = VEM;
-      while (em > 30 && Canvas::ttfWidth(bold, buf, em, -0.02f) > r.w - 48) em -= 2;
-      c.ttf(bold, r.x + 24, vtop(r, em) + 8, buf, em, WHITE, 1.f, -0.02f);
+      while (em > 30 && Canvas::ttfWidth(heavy, buf, em, -0.02f) > r.w - 48) em -= 2;
+      c.ttf(heavy, r.x + 24, vtop(r, em) + 8, buf, em, WHITE, 1.f, -0.02f);
       // compass: arrow points the way the wind is blowing (it is reported as the direction it comes FROM)
       float cx = r.x + r.w - 48, cy = r.y + 68, R = 26;
       c.ring(cx, cy, R, 2.f, 0x4A4A4A);
@@ -441,7 +459,7 @@ static float easeOut(float t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return 1 - (1 -
 
 void renderTime(Canvas& c, const RenderState& s) {
   if (!s.hasTime) return;
-  Font* bold = fontBold();
+  Font* bold = fontHeavy();
   TimeGeom g = timeGeom(c, s.saver);
   float capH = Canvas::capHeight(bold, g.em);
   const int Y = g.Y;
