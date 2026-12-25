@@ -169,15 +169,6 @@ static const char* MONTHS3[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul",
 static const int TILE_R = 28;
 static const int PAD = 32;
 
-// A raised tile: soft glow behind it, a slightly lighter top edge fading to the base colour, thin highlight rim.
-static void glowBehind(Canvas& c, const Rect& r, uint32_t col, float strength) {
-  c.glow((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, 40, col, strength);
-}
-static void tile(Canvas& c, const Rect& r, uint32_t base, uint32_t rim) {
-  c.roundRectV((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, Canvas::mix(base, 0xFFFFFF, 0.06f), Canvas::mix(base, 0x000000, 0.18f));
-  c.roundRectStroke(r.x + 0.5f, r.y + 0.5f, r.w - 1.f, r.h - 1.f, TILE_R, 1.8f, rim, 0.50f);
-}
-
 // Draws text whose capitals start at y, wrapping on spaces when wider than maxw.
 static void wrapped(Canvas& c, Font* f, int x, int y, int maxw, const char* text, float em, uint32_t col, int lineH) {
   char line[96];
@@ -238,7 +229,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   char buf[96];
 
   // page: near-black, with a faint wash of the accent colour at the top
-  uint32_t cols[3] = {Canvas::mix(PAGE, acc, 0.17f), PAGE, 0x0E0E0E};
+  uint32_t cols[3] = {Canvas::mix(0x0A0A0A, acc, 0.14f), 0x0A0A0A, 0x060606};
   float pos[3] = {0.f, 0.55f, 1.f};
   c.gradientStops(cols, pos, 3);
 
@@ -246,13 +237,15 @@ void renderBase(Canvas& c, const RenderState& s) {
   const int RY = 384, RH = 184, TW = (960 - 3 * 16) / 4;
   Rect stats[4];
   for (int i = 0; i < 4; i++) stats[i] = Rect{32 + i * (TW + 16), RY, TW, RH};
-  // white glow behind every tile, strongest behind the weather tile
-  glowBehind(c, TILE_TIME, 0xFFFFFF, 0.55f);
-  glowBehind(c, TILE_WEATHER, 0xFFFFFF, 0.75f);
-  for (int i = 0; i < 4; i++) glowBehind(c, stats[i], 0xFFFFFF, 0.50f);
-  tile(c, TILE_TIME, TILE, 0xFFFFFF);
-  tile(c, TILE_WEATHER, Canvas::mix(TILE, acc, 0.22f), 0xFFFFFF);
-  for (int i = 0; i < 4; i++) tile(c, stats[i], TILE, 0xFFFFFF);
+  // raised tiles: soft dark shadow underneath, lighter tile body fading slightly darker towards the bottom
+  Rect all[6] = {TILE_TIME, TILE_WEATHER, stats[0], stats[1], stats[2], stats[3]};
+  uint32_t wbase = Canvas::mix(TILE, acc, 0.22f);
+  for (int i = 0; i < 6; i++) { const Rect& r = all[i]; c.glow((float)r.x, (float)r.y + 12, (float)r.w, (float)r.h, TILE_R, 34, 0x000000, 0.85f); }
+  for (int i = 0; i < 6; i++) {
+    const Rect& r = all[i];
+    uint32_t base = i == 1 ? wbase : 0x242424;
+    c.roundRectV((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, Canvas::mix(base, 0xFFFFFF, 0.05f), Canvas::mix(base, 0x000000, 0.12f));
+  }
 
   // ---- time tile: city + date on top, big time, progress bar (drawn by renderTime)
   int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 28;
