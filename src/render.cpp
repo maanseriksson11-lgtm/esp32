@@ -166,6 +166,7 @@ static const char* MONTHS[] = {"January", "February", "March", "April", "May", "
                                "September", "October", "November", "December"};
 static const char* MONTHS3[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
+static const float GEM = 56;  // greeting script size
 static const int TILE_R = 28;
 static const int PAD = 32;
 
@@ -276,35 +277,20 @@ void renderBase(Canvas& c, const RenderState& s) {
   }
 
   // ---- time tile: city + date on top, big time, progress bar (drawn by renderTime)
-  int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 28;
-  int cityW = 0;
-  if (valid && w->hasLocation && w->city[0]) {
-    c.circle(tx + 6, ty + 12, 6, acc);
-    cityW = c.ttf(bold, tx + 24, ty, w->city, 26, WHITE) + 24;
-  }
+  int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 24;
+  const int rightX = TILE_TIME.x + TILE_TIME.w - PAD;
   if (s.hasTime) {
     const char* greet = s.hour < 5 ? "Good night" : (s.hour < 12 ? "Good morning" : (s.hour < 18 ? "Good afternoon" : (s.hour < 22 ? "Good evening" : "Good night")));
-    {
-      snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
-      int dwMin = Canvas::ttfWidth(med, buf, 24), gw = Canvas::ttfWidth(hand, greet, 36);
-      if (cityW + gw + dwMin + 50 <= TILE_TIME.w - 2 * PAD) {
-        // handwritten greeting, sharing the city's baseline, with a wobbly pen underline
-        float base = ty + Canvas::capHeight(bold, 26);
-        int gx = tx + cityW + 20, gy = (int)(base - Canvas::capHeight(hand, 36));
-        uint32_t ink = Canvas::mix(acc, 0xFFFFFF, 0.35f);
-        c.ttf(hand, gx, gy, greet, 36, ink);
-        for (float x = 0; x <= gw; x += 1.5f) c.circle(gx + x, base + 9 + 2.2f * sinf(x * 0.19f) + 0.8f * sinf(x * 0.07f), 1.4f, ink, 0.8f);
-        goto date;
-      }
+    // big flowing script greeting on the left (white)
+    c.ttf(hand, tx - 2, ty - 12, greet, GEM, WHITE);
+    // city (with accent dot) and short date, right-aligned in two lines
+    snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
+    c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 34, buf, 22, GREY);
+    if (valid && w->hasLocation && w->city[0]) {
+      int cw = Canvas::ttfWidth(bold, w->city, 24);
+      c.ttf(bold, rightX - cw, ty + 2, w->city, 24, WHITE);
+      c.circle(rightX - cw - 16, ty + 12, 5.5f, acc);
     }
-    date:
-    snprintf(buf, sizeof buf, "%s %d %s", DAYS[s.wday % 7], s.mday, MONTHS[s.mon % 12]);
-    int dw = Canvas::ttfWidth(med, buf, 24);
-    if (cityW + dw + 40 > TILE_TIME.w - 2 * PAD || cityW + Canvas::ttfWidth(hand, greet, 36) + dw + 50 > TILE_TIME.w - 2 * PAD) {
-      snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
-      dw = Canvas::ttfWidth(med, buf, 24);
-    }
-    c.ttf(med, TILE_TIME.x + TILE_TIME.w - PAD - dw, ty + 2, buf, 24, GREY);
   } else {
     c.ttf(bold, tx, TILE_TIME.y + 130, "Syncing time...", 54, GREY);
   }
