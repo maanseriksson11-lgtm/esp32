@@ -59,7 +59,7 @@ bool weatherUpdate(Weather& w, bool imperial) {
   String url = "https://api.open-meteo.com/v1/forecast?latitude=" + String(w.lat, 4) +
                "&longitude=" + String(w.lon, 4) +
                "&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m"
-               "&timezone=auto";
+               "&daily=sunrise,sunset&forecast_days=1&timezone=auto";
   if (imperial) url += "&temperature_unit=fahrenheit&wind_speed_unit=mph";
   JsonDocument doc;
   if (!getJson(url, doc)) return false;
@@ -71,6 +71,11 @@ bool weatherUpdate(Weather& w, bool imperial) {
   w.wind = cur["wind_speed_10m"] | 0.0f;
   w.code = cur["weather_code"] | 0;
   w.isDay = (cur["is_day"] | 1) == 1;
+  auto parseMin = [](const char* iso) {  // "2026-12-25T08:41"
+    return (iso && strlen(iso) >= 16) ? atoi(iso + 11) * 60 + atoi(iso + 14) : -1;
+  };
+  w.sunrise = parseMin(doc["daily"]["sunrise"][0] | (const char*)nullptr);
+  w.sunset = parseMin(doc["daily"]["sunset"][0] | (const char*)nullptr);
   w.utcOffset = doc["utc_offset_seconds"] | 0;
   w.valid = true;
   Serial.printf("Weather: %.1f code %d day %d offset %d\n", w.temp, w.code, w.isDay, w.utcOffset);

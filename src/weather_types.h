@@ -10,6 +10,7 @@ struct Weather {
   int humidity = 0;
   int code = 0;             // WMO weather code
   bool isDay = true;
+  int sunrise = -1, sunset = -1;  // minutes after local midnight, -1 = unknown
   int utcOffset = 0;        // seconds, from Open-Meteo (DST aware at time of fetch)
 };
 
