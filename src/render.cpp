@@ -223,9 +223,11 @@ static void icon(Canvas& c, float cx, float cy, float size, int code, bool day, 
 // ---- layout ------------------------------------------------------------------------------------
 static const char* DAYS[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
 static const char* DAYS3[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+static const char* DAYS3_SV[] = {"S\xC3\xB6n", "M\xC3\xA5n", "Tis", "Ons", "Tors", "Fre", "L\xC3\xB6r"};
 static const char* MONTHS[] = {"January", "February", "March", "April", "May", "June", "July", "August",
                                "September", "October", "November", "December"};
 static const char* MONTHS3[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+static const char* MONTHS3_SV[] = {"jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"};
 
 static const float GEM = 60;  // greeting script size
 static const int TILE_R = 28;
@@ -352,6 +354,8 @@ void renderBase(Canvas& c, const RenderState& s) {
   Canvas::dimQ = dimFor(s);
   if (s.saver && Canvas::dimQ > 70) Canvas::dimQ = 70;  // screensaver: dim, never bright
   int moment = sunMoment(s);
+  const bool sv = s.sv;
+  auto day3 = [&](int i) { return sv ? DAYS3_SV[i % 7] : DAYS3[i % 7]; };
   const uint32_t GREY = lift(::GREY), DIM = lift(::DIM);
   float warm = 0.5f * gold + (moment ? 0.35f : 0.f);
   easeAccent(Canvas::mix(accentFor(k, day), 0xFF7A33, warm), Canvas::mix(washFor(k, day), 0xFF7A33, warm), s.snapSky);
@@ -387,12 +391,13 @@ void renderBase(Canvas& c, const RenderState& s) {
   int tx = TILE_TIME.x + 8, ty = TILE_TIME.y;
   const int rightX = TILE_TIME.x + TILE_TIME.w - 8;
   if (s.hasTime) {
-    const char* greet = s.hour < 5 ? "Good night" : (s.hour < 12 ? "Good morning" : (s.hour < 18 ? "Good afternoon" : (s.hour < 22 ? "Good evening" : "Good night")));
+    const char* greet = sv ? (s.hour < 5 ? "God natt" : (s.hour < 12 ? "God morgon" : (s.hour < 18 ? "God eftermiddag" : (s.hour < 22 ? "God kv\xC3\xA4ll" : "God natt"))))
+                           : (s.hour < 5 ? "Good night" : (s.hour < 12 ? "Good morning" : (s.hour < 18 ? "Good afternoon" : (s.hour < 22 ? "Good evening" : "Good night"))));
     // big flowing script greeting on the left (white)
-    if (moment) { greet = moment == 1 ? "Sunrise" : "Sunset"; }
+    if (moment) { greet = sv ? (moment == 1 ? "Soluppg\xC3\xA5ng" : "Solnedg\xC3\xA5ng") : (moment == 1 ? "Sunrise" : "Sunset"); }
     c.ttf(hand, tx - 3, ty + 14, greet, GEM, moment ? 0xFFC58A : WHITE);
     // city (with accent dot) and short date, right-aligned in two lines
-    snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
+    snprintf(buf, sizeof buf, "%s %d %s", day3(s.wday), s.mday, sv ? MONTHS3_SV[s.mon % 12] : MONTHS3[s.mon % 12]);
     c.ttf(med, rightX - Canvas::ttfWidth(med, buf, 22), ty + 46, buf, 22, GREY);
     if (valid && w->hasLocation && w->city[0]) {
       int cw = Canvas::ttfWidth(bold, w->city, 24);
@@ -400,7 +405,7 @@ void renderBase(Canvas& c, const RenderState& s) {
       c.circle(rightX - cw - 16, ty + 24, 5.5f, acc);
     }
   } else {
-    c.ttf(bold, tx, TILE_TIME.y + 130, "Syncing time...", 54, GREY);
+    c.ttf(bold, tx, TILE_TIME.y + 130, sv ? "H\xC3\xA4mtar tiden..." : "Syncing time...", 54, GREY);
   }
 
   // ---- weather tile content
@@ -410,11 +415,11 @@ void renderBase(Canvas& c, const RenderState& s) {
     wrapped(c, med, wx, wy + 56, ww, s.status, 26, GREY, 38);
   } else if (!valid) {
     c.ttf(bold, wx, wy, "Weather", 30, WHITE);
-    wrapped(c, med, wx, wy + 56, ww, "Loading...", 26, GREY, 38);
+    wrapped(c, med, wx, wy + 56, ww, sv ? "Laddar..." : "Loading...", 26, GREY, 38);
   } else {
-    c.ttf(bold, wx, wy, weatherLabel(w->code), 30, WHITE);
-    snprintf(buf, sizeof buf, "Feels like %d\xC2\xB0", (int)lroundf(w->feels));
-    c.ttf(med, wx, wy + 48, buf, 22, GREY);
+    c.ttf(bold, wx, wy, sv ? weatherLabelSv(w->code) : weatherLabel(w->code), 30, WHITE);
+    snprintf(buf, sizeof buf, sv ? "K\xC3\xA4nns som %d\xC2\xB0" : "Feels like %d\xC2\xB0", (int)lroundf(w->feels));
+    c.ttf(med, wx, wy + 48, buf, sv ? 20 : 22, GREY);
     icon(c, TILE_WEATHER.x + TILE_WEATHER.w - 88, TILE_WEATHER.y + 132, 104, w->code, w->isDay, moonPhase(s));
     if (w->rainState) {
       int el = s.hasTime ? (s.hour * 60 + s.min - w->rainFetchMin + 1440) % 1440 : 0;
@@ -428,10 +433,13 @@ void renderBase(Canvas& c, const RenderState& s) {
       char tm[16];
       auto fmtIn = [&](int m) { if (m < 60) snprintf(tm, sizeof tm, "%d min", m < 1 ? 1 : m); else snprintf(tm, sizeof tm, "%d h", (m + 30) / 60); };
       bool wet = w->rainState != 1;
-      if (w->rainState == 1) snprintf(buf, sizeof buf, "Dry for 12 h");
-      else if (w->rainState == 2) { fmtIn(in); snprintf(buf, sizeof buf, "%s in %s", what, tm); if (in < 1) snprintf(buf, sizeof buf, "%s starting", what); }
-      else if (in < 0) snprintf(buf, sizeof buf, "%s all day", what);
-      else { fmtIn(in); snprintf(buf, sizeof buf, "%s stops in %s", what, tm); }
+      bool isSnowW = what[1] == 'n', isStormW = what[0] == 'S' && what[1] == 't';
+      const char* noun = sv ? (isSnowW ? "Sn\xC3\xB6" : (isStormW ? "\xC3\x85ska" : "Regn")) : what;
+      const char* nounDef = sv ? (isSnowW ? "Sn\xC3\xB6n" : (isStormW ? "\xC3\x85skan" : "Regnet")) : what;
+      if (w->rainState == 1) snprintf(buf, sizeof buf, sv ? "Torrt i 12 h" : "Dry for 12 h");
+      else if (w->rainState == 2) { fmtIn(in); snprintf(buf, sizeof buf, sv ? "%s om %s" : "%s in %s", noun, tm); if (in < 1) snprintf(buf, sizeof buf, sv ? "%s b\xC3\xB6rjar" : "%s starting", noun); }
+      else if (in < 0) snprintf(buf, sizeof buf, sv ? "%s hela dagen" : "%s all day", noun);
+      else { fmtIn(in); snprintf(buf, sizeof buf, sv ? "%s slutar om %s" : "%s stops in %s", nounDef, tm); }
       uint32_t dc = !wet ? DIM : Canvas::mix(acc, 0xFFFFFF, 0.3f);
       // own pill at the bottom of the tile, clearly separated from the temperature above it
       float pem = 22;
@@ -468,8 +476,8 @@ void renderBase(Canvas& c, const RenderState& s) {
     for (int d = 0; d < n; d++) {
       float cx = r.x + 12 + colW * (d + 0.5f);
       if (d == 0) c.roundRect(cx - colW / 2 + 3, r.y + 14, colW - 6, r.h - 28, 18, 0xFFFFFF, 0.07f);
-      c.ttf(med, (int)(cx - Canvas::ttfWidth(med, d == 0 ? "Today" : DAYS3[(s.wday + d) % 7], 17) / 2.f), r.y + 28,
-            d == 0 ? "Today" : DAYS3[(s.wday + d) % 7], 17, d == 0 ? WHITE : GREY);
+      c.ttf(med, (int)(cx - Canvas::ttfWidth(med, d == 0 ? (sv ? "Idag" : "Today") : day3(s.wday + d), 17) / 2.f), r.y + 28,
+            d == 0 ? (sv ? "Idag" : "Today") : day3(s.wday + d), 17, d == 0 ? WHITE : GREY);
       static uint16_t before[60 * 60];
       c.snapshot((int)cx - 30, r.y + 52, 60, 60, before);
       icon(c, cx, r.y + 84, 52, w->fday[d].code, true, 0.5f);
@@ -485,8 +493,8 @@ void renderBase(Canvas& c, const RenderState& s) {
   {
     const Rect& r = HW;
     c.rect(r.x + 22, r.y + r.h / 2, r.w - 44, 1, 0xFFFFFF, 0.10f);
-    c.ttf(med, r.x + 22, r.y + 20, "HUMIDITY", 17, LAB, 1.f, 0.08f);
-    c.ttf(med, r.x + 22, r.y + r.h / 2 + 18, "WIND", 17, LAB, 1.f, 0.08f);
+    c.ttf(med, r.x + 22, r.y + 20, sv ? "FUKT" : "HUMIDITY", 17, LAB, 1.f, 0.08f);
+    c.ttf(med, r.x + 22, r.y + r.h / 2 + 18, sv ? "VIND" : "WIND", 17, LAB, 1.f, 0.08f);
     if (valid) {
       const float VE = 40;
       int capV = (int)Canvas::capHeight(heavy, VE);
@@ -498,7 +506,7 @@ void renderBase(Canvas& c, const RenderState& s) {
       c.capsule(bx0, by, bx1, by, 2.5f, 0x3A3A3A);
       float f = fminf(fmaxf(w->humidity / 100.f, 0.f), 1.f);
       if (f > 0.02f) c.capsule(bx0, by, bx0 + (bx1 - bx0) * f, by, 2.5f, HUMC);
-      c.ttf(med, r.x + 22 + Canvas::ttfWidth(med, "WIND", 17, 0.08f) + 8, r.y + r.h / 2 + 18, s.imperial ? "mph" : "km/h", 17, LAB);
+      c.ttf(med, r.x + 22 + Canvas::ttfWidth(med, sv ? "VIND" : "WIND", 17, 0.08f) + 8, r.y + r.h / 2 + 18, s.imperial ? "mph" : "km/h", 17, LAB);
       snprintf(buf, sizeof buf, "%d", (int)lroundf(w->wind));
       int wy2 = r.y + r.h / 2 + 46;
       c.ttf(heavy, r.x + 22, wy2, buf, VE, WHITE, 1.f, -0.02f);
@@ -518,7 +526,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   // sun: wide box with a big arc from sunrise to sunset
   {
     const Rect& r = SUN;
-    c.ttf(med, r.x + 24, r.y + 22, "SUN", 17, LAB, 1.f, 0.08f);
+    c.ttf(med, r.x + 24, r.y + 22, sv ? "SOL" : "SUN", 17, LAB, 1.f, 0.08f);
     if (valid) {
       char t1[8], t2[8];
       fmtMinutes(t1, sizeof t1, w->sunrise);
@@ -543,8 +551,8 @@ void renderBase(Canvas& c, const RenderState& s) {
       // countdown in the empty space under the arc
       if (n >= 0 && w->sunrise >= 0 && w->sunset > w->sunrise) {
         int mins; const char* cap;
-        if (n >= w->sunrise && n < w->sunset) { mins = w->sunset - n; cap = "of daylight left"; }
-        else { mins = n < w->sunrise ? w->sunrise - n : w->sunrise + 1440 - n; cap = "until sunrise"; }
+        if (n >= w->sunrise && n < w->sunset) { mins = w->sunset - n; cap = sv ? "dagsljus kvar" : "of daylight left"; }
+        else { mins = n < w->sunrise ? w->sunrise - n : w->sunrise + 1440 - n; cap = sv ? "till soluppg\xC3\xA5ng" : "until sunrise"; }
         if (mins < 60) snprintf(buf, sizeof buf, "%d min", mins < 1 ? 1 : mins);
         else if (mins % 60 == 0) snprintf(buf, sizeof buf, "%d h", mins / 60);
         else snprintf(buf, sizeof buf, "%d h %d min", mins / 60, mins % 60);

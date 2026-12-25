@@ -46,3 +46,30 @@ inline const char* weatherLabel(int c) {
     default: return "Unknown";
   }
 }
+
+// Swedish version of the labels
+inline const char* weatherLabelSv(int c) {
+  switch (c) {
+    case 0: return "Klart";
+    case 1: return "Mest klart";
+    case 2: return "Delvis molnigt";
+    case 3: return "Mulet";
+    case 45: case 48: return "Dimma";
+    case 51: case 53: case 55: return "Duggregn";
+    case 56: case 57: return "Isigt duggregn";
+    case 61: return "Lätt regn";
+    case 63: return "Regn";
+    case 65: return "Kraftigt regn";
+    case 66: case 67: return "Underkylt regn";
+    case 71: return "Lätt snöfall";
+    case 73: return "Snö";
+    case 75: return "Kraftigt snöfall";
+    case 77: return "Snökorn";
+    case 80: case 81: return "Regnskurar";
+    case 82: return "Kraftiga skurar";
+    case 85: case 86: return "Snöbyar";
+    case 95: return "Åska";
+    case 96: case 99: return "Åska och hagel";
+    default: return "Okänt";
+  }
+}

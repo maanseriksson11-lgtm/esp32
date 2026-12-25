@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
     strcpy(w.city, k.city);
     w.rainState = k.code >= 51 ? 3 : (k.code == 2 ? 2 : 1); w.rainIn = k.code == 2 ? 40 : 25; w.rainFetchMin = k.h * 60 + k.m; w.rainIsSnow = k.t <= 0.5f;
     w.windDir = 250; w.fcount = 5; int fc[5] = {k.code, 2, 63, 3, 0}; for (int d = 0; d < 5; d++) { w.fday[d].code = fc[d]; w.fday[d].hi = k.t + 3 - d; w.fday[d].lo = k.t - 4 - d; }
-    RenderState s; s.snapSky = true; s.hasTime = true; s.hour = k.h; s.min = k.m; s.sec = k.s; s.wday = 4; s.mday = 25; s.mon = 11;
+    RenderState s; s.sv = getenv("EN") == nullptr; s.snapSky = true; s.hasTime = true; s.hour = k.h; s.min = k.m; s.sec = k.s; s.wday = 4; s.mday = 25; s.mon = 11;
     s.weather = &w;
     renderClock(c, s);
     char path[256]; snprintf(path, sizeof path, "%s/%s.ppm", dir, k.name);
@@ -49,13 +49,13 @@ int main(int argc, char** argv) {
     Weather w; w.sunrise = 8 * 60 + 41; w.sunset = 15 * 60 + 2; w.valid = true; w.hasLocation = true; w.code = 0; w.isDay = true; w.temp = 6; w.feels = 3; w.humidity = 70; w.wind = 9;
     strcpy(w.city, "Stockholm"); w.windDir = 250; w.fcount = 5; for (int d = 0; d < 5; d++) { w.fday[d].code = d == 2 ? 63 : 0; w.fday[d].hi = 7 - d; w.fday[d].lo = 1 - d; }
     w.rainState = 1;
-    RenderState s; s.snapSky = true; s.hasTime = true; s.wday = 4; s.mday = 25; s.mon = 11; s.weather = &w;
+    RenderState s; s.sv = getenv("EN") == nullptr; s.snapSky = true; s.hasTime = true; s.wday = 4; s.mday = 25; s.mon = 11; s.weather = &w;
     s.hour = 15; s.min = 2; s.sec = 30; renderClock(c, s); save(c, (std::string(dir) + "/sunset_moment.ppm").c_str());
     s.hour = 16; s.min = 0; s.sec = 1; s.slide = 0.35f; strcpy(s.prevTime, "1559"); s.hourFx = 0.3f; renderClock(c, s); save(c, (std::string(dir) + "/hour.ppm").c_str());
     s.slide = 1; s.hourFx = 1; s.hour = 14; s.min = 37; s.saver = true; s.snapSky = true; renderClock(c, s); save(c, (std::string(dir) + "/saver.ppm").c_str());
     Canvas::dimQ = 256;
   }
-  Weather none; RenderState s; s.snapSky = true; s.status = "Connecting to WiFi..."; s.weather = &none; renderClock(c, s);
+  Weather none; RenderState s; s.sv = getenv("EN") == nullptr; s.snapSky = true; s.status = "Connecting to WiFi..."; s.weather = &none; renderClock(c, s);
   char path[256]; snprintf(path, sizeof path, "%s/status.ppm", dir); save(c, path);
   return 0;
 }
