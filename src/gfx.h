@@ -53,6 +53,8 @@ struct Canvas {
   static int ttfWidth(Font* f, const char* utf8, float em, float track = 0);
   static float advance(Font* f, int codepoint, float em);
   static float capHeight(Font* f, float em);
+  // Horizontal ink extent of a glyph relative to its pen origin (where ttf() would start drawing it).
+  static void inkBounds(Font* f, int codepoint, float em, float* left, float* right);
 };
 
 Font* fontBold();    // Poppins SemiBold

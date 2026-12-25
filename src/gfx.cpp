@@ -354,6 +354,14 @@ float Canvas::advance(Font* f, int cp, float em) {
   return adv * stbtt_ScaleForMappingEmToPixels(&f->info, em);
 }
 
+void Canvas::inkBounds(Font* f, int cp, float em, float* left, float* right) {
+  float sc = stbtt_ScaleForMappingEmToPixels(&f->info, em);
+  int x0, y0, x1, y1;
+  stbtt_GetCodepointBitmapBox(&f->info, cp, sc, sc, &x0, &y0, &x1, &y1);
+  *left = (float)x0;
+  *right = (float)x1;
+}
+
 float Canvas::capHeight(Font* f, float em) {
   int x0, y0, x1, y1;
   stbtt_GetCodepointBox(&f->info, 'H', &x0, &y0, &x1, &y1);
