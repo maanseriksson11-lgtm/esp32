@@ -8,6 +8,9 @@ struct Font;
 struct Canvas {
   uint16_t* px;
   int w, h;
+  int clipX0 = 0, clipY0 = 0, clipX1 = 1 << 20, clipY1 = 1 << 20;  // draw only inside [x0,x1) x [y0,y1)
+  void setClip(int x0, int y0, int x1, int y1) { clipX0 = x0; clipY0 = y0; clipX1 = x1; clipY1 = y1; }
+  void clearClip() { clipX0 = clipY0 = 0; clipX1 = clipY1 = 1 << 20; }
 
   static uint16_t pack(uint32_t rgb) {
     return (uint16_t)(((rgb >> 8) & 0xF800) | ((rgb >> 5) & 0x07E0) | ((rgb >> 3) & 0x001F));
@@ -38,5 +41,5 @@ struct Canvas {
   static float capHeight(Font* f, float em);
 };
 
-Font* fontBold();    // Poppins Light
+Font* fontBold();    // Poppins SemiBold
 Font* fontMedium();  // Poppins Medium

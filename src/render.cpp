@@ -1,9 +1,11 @@
 #include "render.h"
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
-static const uint32_t WHITE = 0xF4F7FB, SOFT = 0xB9C6D8, GOLD = 0xFFC83D, CLOUD = 0xE6ECF4,
-                      CLOUD_DARK = 0x8E9BB0, RAIN = 0x6FB6FF, SNOW = 0xFFFFFF;
+// Minimalist dark "bento" layout: near-black page, flat tiles, one accent colour that follows the weather.
+static const uint32_t WHITE = 0xFFFFFF, GREY = 0xA7A7A7, DIM = 0x6A6A6A, PAGE = 0x121212, TILE = 0x1B1B1B;
+static const uint32_t GOLD = 0xFFC83D, CLOUD = 0xE6ECF4, CLOUD_DARK = 0x8E9BB0, RAIN = 0x6FB6FF, SNOW = 0xFFFFFF;
 
 enum Kind { CLEAR, PARTLY, CLOUDY, FOG, RAINY, SNOWY, STORM };
 
@@ -18,108 +20,35 @@ static Kind kindOf(int c) {
   return CLOUDY;
 }
 
-struct Sky { uint32_t top, bot; };
-
-// Zenith/horizon colours per weather type, for full day and full night.
-static void palette(Kind k, Sky& day, Sky& night) {
+// One accent colour per weather type (day / night). It tints the page header and the weather tile.
+static uint32_t accentFor(Kind k, bool day) {
   switch (k) {
-    case CLEAR:  day = {0x1766D1, 0x56A6E8}; night = {0x050A24, 0x142450}; break;
-    case PARTLY: day = {0x2B72C4, 0x6FA3D2}; night = {0x0A1230, 0x1A2646}; break;
-    case CLOUDY: day = {0x56647A, 0x8795A8}; night = {0x151A26, 0x2A3140}; break;
-    case FOG:    day = {0x7C8794, 0xAEB7C1}; night = {0x232A33, 0x3C444F}; break;
-    case RAINY:  day = {0x33475E, 0x5A708A}; night = {0x0E1624, 0x1F2D40}; break;
-    case SNOWY:  day = {0x6F86A3, 0xB4C4D6}; night = {0x1B2638, 0x3A4A62}; break;
-    case STORM:  day = {0x2A2145, 0x504570}; night = {0x0C0818, 0x241B3A}; break;
+    case CLEAR:  return day ? 0xFFC83D : 0x9FB4FF;
+    case PARTLY: return day ? 0x6FB6FF : 0x8FA0D8;
+    case CLOUDY: return day ? 0xA9B7C6 : 0x6F7F94;
+    case FOG:    return day ? 0xC5CED6 : 0x7F8A94;
+    case RAINY:  return day ? 0x4DA3FF : 0x3A78C4;
+    case SNOWY:  return day ? 0xCFE8FF : 0x8FB0D6;
+    case STORM:  return day ? 0xB388FF : 0x7E5BC4;
   }
+  return 0xFFFFFF;
 }
 
-static int hhmm(int h, int m) { return h * 60 + m; }
-
-struct Theme { uint32_t top, bot; float light, glow; Kind kind; };
-
-static Theme theme(const RenderState& s) {
-  const Weather* w = s.weather;
-  Kind k = (w && w->valid) ? kindOf(w->code) : CLEAR;
-  Sky day, night;
-  palette(k, day, night);
-
-  // light: 0 = night, 1 = day, ramping over 40 min of twilight around sunrise/sunset
-  // glow: 1 at sunrise/sunset itself, fading over 60 min -> warm horizon
-  float light = (!w || !w->valid || w->isDay) ? 1.f : 0.f, glow = 0.f;
-  if (s.hasTime && w && w->valid && w->sunrise >= 0 && w->sunset >= 0) {
-    int now = hhmm(s.hour, s.min);
-    auto ramp = [](float v) { return v < 0 ? 0.f : (v > 1 ? 1.f : v); };
-    float up = ramp((now - (w->sunrise - 20)) / 40.f), down = ramp(((w->sunset + 20) - now) / 40.f);
-    light = up < down ? up : down;
-    auto near = [&](int t) { float d = fabsf((float)(now - t)); return ramp(1.f - d / 60.f); };
-    float a = near(w->sunrise), b = near(w->sunset);
-    glow = a > b ? a : b;
-  }
-  float warm = (k == CLEAR || k == PARTLY) ? 0.75f : (k == CLOUDY ? 0.35f : (k == SNOWY || k == FOG ? 0.3f : 0.15f));
-  Theme t;
-  t.kind = k;
-  t.light = light;
-  t.glow = glow * warm;
-  t.top = Canvas::mix(night.top, day.top, light);
-  t.bot = Canvas::mix(night.bot, day.bot, light);
-  // golden hour: orange/pink horizon, slightly purple zenith
-  t.bot = Canvas::mix(t.bot, 0xFF8A4A, t.glow);
-  t.top = Canvas::mix(t.top, 0x5A3F8F, t.glow * 0.45f);
-  return t;
-}
-
-// The sky colours ease towards their target so weather changes fade instead of jumping.
-static float curTop[3], curBot[3];
+// The accent eases towards its target so weather changes fade instead of jumping.
+static float curAcc[3];
 static bool haveCur = false, settled = true;
 bool skySettled() { return settled; }
-
 static void unpack(uint32_t c, float* o) { o[0] = (c >> 16) & 255; o[1] = (c >> 8) & 255; o[2] = c & 255; }
 static uint32_t packf(const float* o) { return ((uint32_t)(o[0] + 0.5f) << 16) | ((uint32_t)(o[1] + 0.5f) << 8) | (uint32_t)(o[2] + 0.5f); }
 
-static void easeSky(const Theme& t, bool snap) {
-  float tt[3], tb[3];
-  unpack(t.top, tt);
-  unpack(t.bot, tb);
-  if (snap || !haveCur) {
-    for (int i = 0; i < 3; i++) { curTop[i] = tt[i]; curBot[i] = tb[i]; }
-    haveCur = true;
-    settled = true;
-    return;
-  }
+static void easeAccent(uint32_t target, bool snap) {
+  float t[3];
+  unpack(target, t);
+  if (snap || !haveCur) { for (int i = 0; i < 3; i++) curAcc[i] = t[i]; haveCur = true; settled = true; return; }
   float maxd = 0;
-  for (int i = 0; i < 3; i++) {
-    curTop[i] += (tt[i] - curTop[i]) * 0.3f;
-    curBot[i] += (tb[i] - curBot[i]) * 0.3f;
-    float d1 = fabsf(tt[i] - curTop[i]), d2 = fabsf(tb[i] - curBot[i]);
-    maxd = fmaxf(maxd, fmaxf(d1, d2));
-  }
+  for (int i = 0; i < 3; i++) { curAcc[i] += (t[i] - curAcc[i]) * 0.3f; maxd = fmaxf(maxd, fabsf(t[i] - curAcc[i])); }
   settled = maxd < 1.5f;
-  if (settled) for (int i = 0; i < 3; i++) { curTop[i] = tt[i]; curBot[i] = tb[i]; }
-}
-
-// ---- sun and moon ------------------------------------------------------------------------------
-static const float PI_F = 3.14159265f;
-static const int HORIZON_Y = 400;
-
-static void sunGlow(Canvas& c, float x, float y, float R, uint32_t col, float strength) {
-  int x0 = (int)fmaxf(0, x - R), x1 = (int)fminf(c.w - 1, x + R), y0 = (int)fmaxf(0, y - R), y1 = (int)fminf(c.h - 1, y + R);
-  for (int py = y0; py <= y1; py++)
-    for (int px = x0; px <= x1; px++) {
-      float dx = px + 0.5f - x, dy = py + 0.5f - y;
-      float t = 1.f - sqrtf(dx * dx + dy * dy) / R;
-      if (t > 0) c.blend(px, py, col, strength * t * t);
-    }
-}
-
-static void drawSun(Canvas& c, float x, float y, float elev, float vis) {
-  if (vis <= 0.01f) return;
-  float low = 1.f - fminf(elev * 3.f, 1.f);                    // 1 near the horizon
-  uint32_t col = Canvas::mix(0xFFE7A0, 0xFF8F45, low);
-  sunGlow(c, x, y, 300 + 80 * low, col, 0.50f * vis);
-  sunGlow(c, x, y, 120, 0xFFF6DA, 0.45f * vis);
-  if (vis > 0.6f) {
-    c.circle(x, y, 31, Canvas::mix(0xFFF3C8, 0xFFB868, low), 1.f);
-  }
+  if (settled) for (int i = 0; i < 3; i++) curAcc[i] = t[i];
 }
 
 static double julian(int y, int m, int d, double hour) {
@@ -128,32 +57,10 @@ static double julian(int y, int m, int d, double hour) {
   return floor(365.25 * (y + 4716)) + floor(30.6001 * (m + 1)) + d + B - 1524.5 + hour / 24.0;
 }
 
-// phase 0 = new, 0.5 = full
-static float moonPhase(const RenderState& s) {
+static float moonPhase(const RenderState& s) {  // 0 = new, 0.5 = full
   double age = fmod(julian(s.year, s.mon + 1, s.mday, s.hour + s.min / 60.0) - 2451550.26, 29.530588853);
   if (age < 0) age += 29.530588853;
   return (float)(age / 29.530588853);
-}
-
-static void drawMoon(Canvas& c, float x, float y, float phase, float vis) {
-  if (vis <= 0.01f) return;
-  sunGlow(c, x, y, 170, 0xBFD0FF, 0.22f * vis);
-  const float R = 29;
-  float ct = cosf(2 * PI_F * phase);
-  bool waxing = phase < 0.5f;
-  for (int py = (int)(y - R - 2); py <= (int)(y + R + 2); py++)
-    for (int px = (int)(x - R - 2); px <= (int)(x + R + 2); px++) {
-      float dx = px + 0.5f - x, dy = py + 0.5f - y;
-      float d = sqrtf(dx * dx + dy * dy);
-      float disc = fminf(fmaxf(R - d + 0.5f, 0.f), 1.f);
-      if (disc <= 0) continue;
-      float ny = dy / R, nx = dx / R;
-      float xt = ct * sqrtf(fmaxf(1 - ny * ny, 0.f));
-      float edge = waxing ? (nx - xt) : (-nx - xt);       // > 0 on the lit side
-      float lit = fminf(fmaxf(edge * R * 0.5f + 0.5f, 0.f), 1.f);
-      float a = disc * (0.12f + 0.88f * lit) * vis;       // faint earthshine on the dark part
-      c.blend(px, py, Canvas::mix(0x8FA0C8, 0xFFF3C4, lit), a);
-    }
 }
 
 // ---- icons -------------------------------------------------------------------------------------
@@ -173,8 +80,24 @@ static void sun(Canvas& c, float cx, float cy, float s) {
   }
 }
 
-static void moon(Canvas& c, float cx, float cy, float s) {
-  c.crescent(cx, cy, 30 * s, 14 * s, -9 * s, 25 * s, 0xFFF1B8);
+static const float PI_F = 3.14159265f;
+
+// Moon disc with the real phase (0 = new, 0.5 = full); the dark side keeps a faint earthshine.
+static void moon(Canvas& c, float x, float y, float s, float phase) {
+  const float R = 30 * s;
+  float ct = cosf(2 * PI_F * phase);
+  bool waxing = phase < 0.5f;
+  for (int py = (int)(y - R - 2); py <= (int)(y + R + 2); py++)
+    for (int px = (int)(x - R - 2); px <= (int)(x + R + 2); px++) {
+      float dx = px + 0.5f - x, dy = py + 0.5f - y;
+      float disc = fminf(fmaxf(R - sqrtf(dx * dx + dy * dy) + 0.5f, 0.f), 1.f);
+      if (disc <= 0) continue;
+      float ny = dy / R, nx = dx / R;
+      float xt = ct * sqrtf(fmaxf(1 - ny * ny, 0.f));
+      float edge = waxing ? (nx - xt) : (-nx - xt);
+      float lit = fminf(fmaxf(edge * R * 0.5f + 0.5f, 0.f), 1.f);
+      c.blend(px, py, Canvas::mix(0x6F7FA8, 0xFFF3C4, lit), disc * (0.22f + 0.78f * lit));
+    }
 }
 
 static void drops(Canvas& c, float cx, float cy, float s, bool heavy) {
@@ -199,14 +122,14 @@ static void bolt(Canvas& c, float cx, float cy, float s) {
   c.triangle(cx - 4 * s, cy + 46 * s, cx + 12 * s, cy + 40 * s, cx + 2 * s, cy + 40 * s, y);
 }
 
-static void icon(Canvas& c, float cx, float cy, float size, int code, bool day) {
+static void icon(Canvas& c, float cx, float cy, float size, int code, bool day, float phase) {
   float s = size / 110.f;
   Kind k = kindOf(code);
   {
     switch (k) {
-      case CLEAR:  if (day) sun(c, cx, cy, s * 1.25f); else moon(c, cx, cy, s * 1.3f); break;
+      case CLEAR:  if (day) sun(c, cx, cy, s * 1.25f); else moon(c, cx, cy, s * 1.3f, phase); break;
       case PARTLY:
-        if (day) sun(c, cx - 20 * s, cy - 18 * s, s * 0.95f); else moon(c, cx - 20 * s, cy - 18 * s, s);
+        if (day) sun(c, cx - 20 * s, cy - 18 * s, s * 0.95f); else moon(c, cx - 20 * s, cy - 18 * s, s, phase);
         cloud(c, cx + 8 * s, cy + 14 * s, s * 0.95f, CLOUD);
         break;
       case CLOUDY:
@@ -238,109 +161,151 @@ static void icon(Canvas& c, float cx, float cy, float size, int code, bool day) 
 
 // ---- layout ------------------------------------------------------------------------------------
 static const char* DAYS[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+static const char* DAYS3[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 static const char* MONTHS[] = {"January", "February", "March", "April", "May", "June", "July", "August",
                                "September", "October", "November", "December"};
+static const char* MONTHS3[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
-static int centerX(Canvas& c, Font* f, const char* s, float em, float track = 0) {
-  return (c.w - Canvas::ttfWidth(f, s, em, track)) / 2;
+static const int TILE_R = 28;
+static const int PAD = 32;
+
+static void tile(Canvas& c, const Rect& r, uint32_t col) { c.roundRect((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, col); }
+
+// Draws text whose capitals start at y, wrapping on spaces when wider than maxw.
+static void wrapped(Canvas& c, Font* f, int x, int y, int maxw, const char* text, float em, uint32_t col, int lineH) {
+  char line[96];
+  const char* p = text;
+  while (*p) {
+    int len = (int)strlen(p), cut = len;
+    while (cut > 0) {
+      snprintf(line, sizeof line, "%.*s", cut, p);
+      if (Canvas::ttfWidth(f, line, em) <= maxw) break;
+      do cut--; while (cut > 0 && p[cut] != ' ');
+    }
+    if (cut <= 0) cut = len;
+    snprintf(line, sizeof line, "%.*s", cut, p);
+    c.ttf(f, x, y, line, em, col);
+    y += lineH;
+    p += cut;
+    while (*p == ' ') p++;
+  }
 }
 
-// Clock geometry (shared by the base layer, which reserves nothing, and the time layer)
-static const float EM = 300;
-static const int CLOCK_Y = 112;
+static void fmtMinutes(char* out, size_t n, int m) {
+  if (m < 0) snprintf(out, n, "--:--");
+  else snprintf(out, n, "%02d:%02d", m / 60, m % 60);
+}
+
+// Time geometry shared by the base and time layers.
+struct TimeGeom { float em, cell, colonW, x0; };
+static TimeGeom timeGeom(Canvas& c) {
+  Font* bold = fontBold();
+  auto measure = [&](float em, float& cell, float& colonW) {
+    cell = 0;
+    for (char d = '0'; d <= '9'; d++) cell = fmaxf(cell, Canvas::advance(bold, d, em));
+    cell -= em * 0.08f;
+    colonW = em * 0.24f;
+    return 4 * cell + colonW;
+  };
+  float cell, colonW;
+  float w100 = measure(100, cell, colonW);
+  float em = 100 * (TILE_TIME.w - 2 * PAD) / w100;
+  if (em > 250) em = 250;
+  TimeGeom g;
+  g.em = em;
+  measure(em, g.cell, g.colonW);
+  g.x0 = TILE_TIME.x + PAD - em * 0.05f;  // optical alignment with the city label
+  (void)c;
+  return g;
+}
 
 void renderBase(Canvas& c, const RenderState& s) {
   const Weather* w = s.weather;
   Font* bold = fontBold();
   Font* med = fontMedium();
-  Theme th = theme(s);
-  easeSky(th, s.snapSky);
+  bool valid = w && w->valid;
+  bool day = !valid || w->isDay;
+  Kind k = valid ? kindOf(w->code) : CLEAR;
+  easeAccent(accentFor(k, day), s.snapSky);
+  uint32_t acc = packf(curAcc);
   char buf[96];
 
-  // ---- sky: deeper at the zenith, lighter and hazier towards the horizon, darker below it
-  uint32_t top = packf(curTop), bot = packf(curBot);
-  uint32_t cols[4] = {top, Canvas::mix(top, bot, 0.55f), bot, Canvas::mix(bot, 0x000000, 0.4f)};
-  float pos[4] = {0.f, 0.42f, 0.70f, 1.f};
-  c.gradientStops(cols, pos, 4);
-  bool night = th.light < 0.5f;
-  uint32_t hazeCol = night ? Canvas::mix(bot, 0x9FB4FF, 0.5f) : Canvas::mix(0xFFFFFF, 0xFFB070, th.glow);
-  for (int dy = -150; dy <= 40; dy++) {  // horizon haze band
-    float t = dy < 0 ? 1.f + dy / 150.f : 1.f - dy / 40.f;
-    c.rect(0, HORIZON_Y + dy, c.w, 1, hazeCol, (night ? 0.06f : 0.13f) * t * t);
-  }
+  // page: near-black, with a faint wash of the accent colour at the top
+  uint32_t cols[3] = {Canvas::mix(PAGE, acc, 0.17f), PAGE, 0x0E0E0E};
+  float pos[3] = {0.f, 0.55f, 1.f};
+  c.gradientStops(cols, pos, 3);
 
-  // ---- sun or moon travelling across the sky
-  if (w && w->valid) {
-    float vis = (th.kind == CLEAR) ? 1.f : (th.kind == PARTLY ? 0.8f : (th.kind == CLOUDY ? 0.18f : 0.08f));
-    int now = hhmm(s.hour, s.min);
-    bool known = s.hasTime && w->sunrise >= 0 && w->sunset >= 0 && w->sunset > w->sunrise;
-    float f;  // 0..1 along the arc
-    bool sunUp;
-    if (known) {
-      if (now >= w->sunrise && now <= w->sunset) { sunUp = true; f = (now - w->sunrise) / (float)(w->sunset - w->sunrise); }
-      else {
-        sunUp = false;
-        int len = 24 * 60 - (w->sunset - w->sunrise);
-        int since = now >= w->sunset ? now - w->sunset : now + 24 * 60 - w->sunset;
-        f = since / (float)len;
-      }
-    } else { sunUp = w->isDay; f = 0.5f; }
-    float x = 110 + f * (c.w - 220), elev = sinf(PI_F * f);
-    float y = HORIZON_Y + 10 - elev * 250;
-    if (sunUp) drawSun(c, x, y, elev, vis);
-    else drawMoon(c, x, y, moonPhase(s), vis < 0.5f ? vis * 0.6f : vis);
+  // ---- time tile: city + date on top, big time, progress bar (drawn by renderTime)
+  tile(c, TILE_TIME, TILE);
+  int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 28;
+  int cityW = 0;
+  if (valid && w->hasLocation && w->city[0]) {
+    c.circle(tx + 6, ty + 12, 6, acc);
+    cityW = c.ttf(bold, tx + 24, ty, w->city, 26, WHITE) + 24;
   }
-
-  // ---- date, centred like a phone lock screen
   if (s.hasTime) {
     snprintf(buf, sizeof buf, "%s %d %s", DAYS[s.wday % 7], s.mday, MONTHS[s.mon % 12]);
-    c.ttf(med, centerX(c, med, buf, 40), 30, buf, 40, SOFT);
+    int dw = Canvas::ttfWidth(med, buf, 24);
+    if (cityW + dw + 40 > TILE_TIME.w - 2 * PAD) {
+      snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
+      dw = Canvas::ttfWidth(med, buf, 24);
+    }
+    c.ttf(med, TILE_TIME.x + TILE_TIME.w - PAD - dw, ty + 2, buf, 24, GREY);
   } else {
-    const char* m = "Syncing time...";
-    c.ttf(med, centerX(c, med, m, 70), CLOCK_Y + 80, m, 70, SOFT);
+    c.ttf(bold, tx, TILE_TIME.y + 130, "Syncing time...", 54, GREY);
   }
 
-  // ---- frosted glass weather panel
-  const int PY = 405;
-  const float GX = 32, GY = PY - 24, GW = 960, GH = 206, GR = 30;
-  for (int i = 3; i >= 1; i--)  // soft shadow
-    c.roundRect(GX - i * 3, GY + 5 - i * 2, GW + i * 6, GH + i * 6, GR + i * 3, 0x000000, 0.035f);
-  c.frost(GX, GY, GW, GH, GR, 0x13264A, 0.17f);
-  c.roundRect(GX, GY, GW, GH * 0.5f, GR, 0xFFFFFF, 0.05f);  // faint sheen on the upper half
-  c.roundRectStroke(GX + 0.5f, GY + 0.5f, GW - 1, GH - 1, GR, 1.6f, 0xFFFFFF, 0.28f);
-
+  // ---- weather tile: tinted with the accent
+  tile(c, TILE_WEATHER, Canvas::mix(TILE, acc, 0.20f));
+  const int wx = TILE_WEATHER.x + 28, wy = TILE_WEATHER.y + 28, ww = TILE_WEATHER.w - 56;
   if (s.status) {
-    c.ttf(med, centerX(c, med, s.status, 44), PY + 60, s.status, 44, SOFT);
-    return;
+    c.ttf(bold, wx, wy, "Offline", 30, WHITE);
+    wrapped(c, med, wx, wy + 56, ww, s.status, 26, GREY, 38);
+  } else if (!valid) {
+    c.ttf(bold, wx, wy, "Weather", 30, WHITE);
+    wrapped(c, med, wx, wy + 56, ww, "Loading...", 26, GREY, 38);
+  } else {
+    c.ttf(bold, wx, wy, weatherLabel(w->code), 30, WHITE);
+    icon(c, TILE_WEATHER.x + TILE_WEATHER.w - 112, TILE_WEATHER.y + 128, 112, w->code, w->isDay, moonPhase(s));
+    snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->temp));
+    float em = 120;
+    c.ttf(bold, wx - 4, TILE_WEATHER.y + TILE_WEATHER.h - 30 - (int)Canvas::capHeight(bold, em), buf, em, WHITE, 1.f, -0.03f);
   }
-  if (!w || !w->valid) {
-    const char* m = "Loading weather...";
-    c.ttf(med, centerX(c, med, m, 44), PY + 60, m, 44, SOFT);
-    return;
+
+  // ---- stat tiles
+  const int RY = 384, RH = 184, TW = (960 - 3 * 16) / 4;
+  for (int i = 0; i < 4; i++) {
+    Rect r{32 + i * (TW + 16), RY, TW, RH};
+    tile(c, r, TILE);
+    const char* label = i == 0 ? "FEELS LIKE" : (i == 1 ? "HUMIDITY" : (i == 2 ? "WIND" : "SUN"));
+    c.ttf(med, r.x + 24, r.y + 26, label, 18, DIM, 1.f, 0.09f);
+    if (!valid) { c.ttf(bold, r.x + 24, r.y + RH - 30 - (int)Canvas::capHeight(bold, 58), "-", 58, DIM); continue; }
+    const float VEM = 58;
+    int vy = r.y + RH - 30 - (int)Canvas::capHeight(bold, VEM);
+    if (i == 0) {
+      snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->feels));
+      c.ttf(bold, r.x + 24, vy, buf, VEM, WHITE, 1.f, -0.02f);
+    } else if (i == 1) {
+      snprintf(buf, sizeof buf, "%d", w->humidity);
+      int bw = c.ttf(bold, r.x + 24, vy, buf, VEM, WHITE, 1.f, -0.02f);
+      c.ttf(bold, r.x + 24 + bw + 4, vy + (int)(Canvas::capHeight(bold, VEM) - Canvas::capHeight(bold, 28)), "%", 28, GREY);
+    } else if (i == 2) {
+      snprintf(buf, sizeof buf, "%d", (int)lroundf(w->wind));
+      int bw = c.ttf(bold, r.x + 24, vy, buf, VEM, WHITE, 1.f, -0.02f);
+      c.ttf(med, r.x + 24 + bw + 8, vy + (int)(Canvas::capHeight(bold, VEM) - Canvas::capHeight(med, 22)), s.imperial ? "mph" : "km/h", 22, GREY);
+    } else {
+      char t1[8], t2[8];
+      fmtMinutes(t1, sizeof t1, w->sunrise);
+      fmtMinutes(t2, sizeof t2, w->sunset);
+      const float EM2 = 38;
+      int y1 = r.y + 70, y2 = r.y + 70 + 52;
+      float labH = Canvas::capHeight(med, 16), valH = Canvas::capHeight(bold, EM2);
+      c.ttf(med, r.x + 24, y1 + (int)(valH - labH), "RISE", 16, DIM, 1.f, 0.09f);
+      c.ttf(bold, r.x + 92, y1, t1, EM2, WHITE);
+      c.ttf(med, r.x + 24, y2 + (int)(valH - labH), "SET", 16, DIM, 1.f, 0.09f);
+      c.ttf(bold, r.x + 92, y2, t2, EM2, WHITE);
+    }
   }
-
-  // city: centred at the top of the panel
-  if (w->hasLocation && w->city[0]) c.ttf(med, centerX(c, med, w->city, 30), PY - 4, w->city, 30, SOFT);
-
-  // left: icon + temperature (kept well inside the panel edge)
-  icon(c, 152, PY + 88, 150, w->code, w->isDay);
-  char tmp[16];
-  snprintf(tmp, sizeof tmp, "%d\xC2\xB0", (int)lroundf(w->temp));
-  c.ttf(bold, 252, PY + 40, tmp, 140, WHITE, 1.f, -0.03f);
-
-  // right: condition + details, left-aligned at the same x and shrunk to keep a safe margin
-  const int tx = 548, maxw = 930 - tx;
-  const char* label = weatherLabel(w->code);
-  float lem = 50;
-  while (lem > 34 && Canvas::ttfWidth(bold, label, lem) > maxw) lem -= 2;
-  c.ttf(bold, tx, PY + 40, label, lem, WHITE);
-  snprintf(buf, sizeof buf, "Feels like %d\xC2\xB0", (int)lroundf(w->feels));
-  c.ttf(med, tx, PY + 98, buf, 26, SOFT);
-  snprintf(buf, sizeof buf, "Humidity %d%%  \xC2\xB7  Wind %d %s", w->humidity, (int)lroundf(w->wind),
-           s.imperial ? "mph" : "km/h");
-  float dem = 26;
-  while (dem > 20 && Canvas::ttfWidth(med, buf, dem) > maxw) dem -= 1;
-  c.ttf(med, tx, PY + 134, buf, dem, SOFT);
 }
 
 static float easeOut(float t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return 1 - (1 - t) * (1 - t) * (1 - t); }
@@ -348,36 +313,39 @@ static float easeOut(float t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return 1 - (1 -
 void renderTime(Canvas& c, const RenderState& s) {
   if (!s.hasTime) return;
   Font* bold = fontBold();
-  // tabular digit cells so nothing jitters when the digits change
-  float cell = 0;
-  for (char d = '0'; d <= '9'; d++) cell = fmaxf(cell, Canvas::advance(bold, d, EM));
-  cell -= EM * 0.09f;
-  float colonW = EM * 0.26f;
-  float total = 4 * cell + colonW;
-  float x = (c.w - total) / 2;
-  float capH = Canvas::capHeight(bold, EM);
+  TimeGeom g = timeGeom(c);
+  float capH = Canvas::capHeight(bold, g.em);
+  const int Y = TILE_TIME.y + 96;
   char t[5] = {char('0' + s.hour / 10), char('0' + s.hour % 10), char('0' + s.min / 10), char('0' + s.min % 10), 0};
   float e = easeOut(s.slide);
-  const float TRAVEL = 46;
+  const float TRAVEL = 36;
   for (int i = 0; i < 4; i++) {
-    float px = x + (i < 2 ? i * cell : 2 * cell + colonW + (i - 2) * cell);
+    float px = g.x0 + (i < 2 ? i * g.cell : 2 * g.cell + g.colonW + (i - 2) * g.cell);
     auto put = [&](char ch, float dy, float alpha) {
       if (alpha <= 0.01f) return;
       char str[2] = {ch, 0};
-      float adv = Canvas::advance(bold, ch, EM);
-      c.ttf(bold, (int)(px + (cell - adv) / 2), CLOCK_Y + (int)dy, str, EM, WHITE, alpha);
+      float adv = Canvas::advance(bold, ch, g.em);
+      c.ttf(bold, (int)(px + (g.cell - adv) / 2), Y + (int)dy, str, g.em, WHITE, alpha, 0);
     };
     if (s.slide < 1 && s.prevTime[0] && s.prevTime[i] != t[i]) {
-      put(s.prevTime[i], -e * TRAVEL, 1 - e);       // old digit rises and fades
-      put(t[i], (1 - e) * TRAVEL, e);               // new digit rises into place
+      put(s.prevTime[i], -e * TRAVEL, 1 - e);
+      put(t[i], (1 - e) * TRAVEL, e);
     } else {
       put(t[i], 0, 1.f);
     }
   }
-  float cx = x + 2 * cell + colonW / 2, r = EM * 0.032f;
-  float pulse = 0.35f + 0.65f * (0.5f + 0.5f * cosf(s.subsec * 2 * PI_F));
-  c.circle(cx, CLOCK_Y + capH * 0.30f, r, WHITE, pulse);
-  c.circle(cx, CLOCK_Y + capH * 0.70f, r, WHITE, pulse);
+  uint32_t acc = packf(curAcc);
+  float cx = g.x0 + 2 * g.cell + g.colonW / 2, r = g.em * 0.05f;
+  float pulse = 0.4f + 0.6f * (0.5f + 0.5f * cosf(s.subsec * 2 * 3.14159265f));
+  c.circle(cx, Y + capH * 0.30f, r, acc, pulse);
+  c.circle(cx, Y + capH * 0.70f, r, acc, pulse);
+
+  // thin progress bar for the current minute
+  float bx0 = TILE_TIME.x + PAD, bx1 = TILE_TIME.x + TILE_TIME.w - PAD, by = TILE_TIME.y + TILE_TIME.h - 38;
+  c.capsule(bx0, by, bx1, by, 3, 0x3A3A3A);
+  float f = (s.sec + s.subsec) / 60.f;
+  if (f > 1) f = 1;
+  if (f > 0.004f) c.capsule(bx0, by, bx0 + (bx1 - bx0) * f, by, 3, WHITE);
 }
 
 void renderClock(Canvas& c, const RenderState& s) {

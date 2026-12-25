@@ -2,8 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 
-static const uint32_t BG_TOP = 0x14233F, BG_BOT = 0x080D18, WHITE = 0xF4F7FB, SOFT = 0xA9B8CC,
-                      KEY = 0x2A3B58, KEY_SPECIAL = 0x1B2740, KEY_DOWN = 0x4A78C8, ACCENT = 0x2E7BEA,
+static const uint32_t BG_TOP = 0x181818, BG_BOT = 0x0F0F0F, WHITE = 0xF4F7FB, SOFT = 0xA9B8CC,
+                      KEY = 0x2A2A2A, KEY_SPECIAL = 0x1E1E1E, KEY_DOWN = 0x4A4A4A, ACCENT = 0xFFC83D,
                       ERR = 0xFF9A8A;
 
 static const int ROWS_PER_PAGE = 6;
@@ -245,7 +245,7 @@ void SetupUI::draw(Canvas& c) {
     }
     // text field
     int fw = editingSsid_ ? 944 : 800;
-    c.roundRect(40, 90, fw, 64, 16, 0x0B1220);
+    c.roundRect(40, 90, fw, 64, 16, 0x0B0B0B);
     char shown[130];
     if (editingSsid_ || showPw_) snprintf(shown, sizeof shown, "%s", text_);
     else {
@@ -283,7 +283,7 @@ void SetupUI::draw(Canvas& c) {
         uint32_t col = down ? KEY_DOWN : (k.kind == K_ENTER ? ACCENT : (special ? KEY_SPECIAL : KEY));
         c.roundRect(k.x, k.y, k.w, k.h, 14, col);
         bool textual = k.kind != K_CHAR;
-        centered(c, med, k.label, textual ? 26 : 36, k.x, k.y, k.w, k.h, WHITE);
+        centered(c, med, k.label, textual ? 26 : 36, k.x, k.y, k.w, k.h, k.kind == K_ENTER ? 0x121212 : WHITE);
       }
     }
   }

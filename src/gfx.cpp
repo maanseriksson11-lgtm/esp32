@@ -150,7 +150,7 @@ void Canvas::frost(float x, float y, float rw, float rh, float r, uint32_t tint,
 }
 
 void Canvas::blend(int x, int y, uint32_t rgb, float a) {
-  if (x < 0 || y < 0 || x >= w || y >= h || a <= 0.003f) return;
+  if (x < clipX0 || y < clipY0 || x >= clipX1 || y >= clipY1 || x < 0 || y < 0 || x >= w || y >= h || a <= 0.003f) return;
   uint16_t* p = px + (size_t)y * w + x;
   if (a >= 0.997f) { *p = pack(rgb); return; }
   uint16_t d = *p;

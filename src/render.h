@@ -2,6 +2,11 @@
 #include "gfx.h"
 #include "weather_types.h"
 
+struct Rect { int x, y, w, h; };
+// Bento layout (1024x600): time tile + weather tile on top, four stat tiles below.
+constexpr Rect TILE_TIME{32, 32, 620, 336};
+constexpr Rect TILE_WEATHER{668, 32, 324, 336};
+
 struct RenderState {
   bool hasTime = false;
   int hour = 0, min = 0, sec = 0;
@@ -18,7 +23,7 @@ struct RenderState {
 };
 
 // The screen is drawn in two layers so the (cheap) time layer can animate every frame:
-//   renderBase: sky, sun/moon, date, frosted weather panel  (call about once a minute)
+//   renderBase: page, tiles, weather and stats  (call about once a minute)
 //   renderTime: the big digits and colon, with slide transition (call every frame)
 void renderBase(Canvas& c, const RenderState& s);
 void renderTime(Canvas& c, const RenderState& s);

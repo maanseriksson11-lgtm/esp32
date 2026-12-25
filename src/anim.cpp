@@ -17,7 +17,6 @@ float WeatherFX::rnd() {
   return (seed_ & 0xFFFFFF) / 16777216.f;
 }
 
-static const float W = 1024, H = 600;
 
 // One soft cloud = union of a pill and two circles, drawn with max-coverage (no darker overlaps) and
 // without sqrt: coverage ~ (r^2 - d^2) / (2r) + 0.5 is a good 1px-soft edge approximation.
@@ -45,6 +44,7 @@ static void blob(Canvas& c, float cx, float cy, float s, uint32_t col, float a) 
 }
 
 void WeatherFX::configure(FxKind kind, bool isDay, bool heavy) {
+  const float W = aw_, H = ah_, dens = fminf(1.f, (W * H) / (1024.f * 600.f) * 2.6f);  // particle density scales with area
   kind_ = kind;
   day_ = isDay;
   n_ = 0;
@@ -54,7 +54,7 @@ void WeatherFX::configure(FxKind kind, bool isDay, bool heavy) {
   auto add = [&](P p) { if (n_ < MAXP) p_[n_++] = p; };
   switch (kind) {
     case FX_RAIN: case FX_STORM: {
-      int n = (kind == FX_STORM || heavy) ? 220 : 130;
+      int n = (int)(((kind == FX_STORM || heavy) ? 220 : 130) * dens) + 8;
       for (int i = 0; i < n; i++) {
         float vy = rnd(900, 1500);
         add({rnd(-100, W + 100), rnd(0, H), -vy * 0.13f, vy, 0, rnd(0.22f, 0.5f), 0, 0});
@@ -62,29 +62,30 @@ void WeatherFX::configure(FxKind kind, bool isDay, bool heavy) {
       break;
     }
     case FX_SNOW:
-      for (int i = 0; i < (heavy ? 200 : 130); i++)
+      for (int i = 0; i < (int)((heavy ? 200 : 130) * dens) + 8; i++)
         add({rnd(0, W), rnd(0, H), 0, rnd(35, 110), rnd(1.8f, 4.6f), rnd(0.45f, 0.9f), rnd(0, 6.28f), rnd(0.4f, 1.2f)});
       break;
     case FX_CLOUDY: case FX_PARTLY: {
       int n = kind == FX_CLOUDY ? 5 : 3;  // x, y, vx, scale
       for (int i = 0; i < n; i++)
-        add({rnd(-200, W), 40 + rnd(0, 300), rnd(8, 22), rnd(0.9f, 1.6f), 0, 0, 0, 0});
+        add({rnd(-120, W), 30 + rnd(0, H * 0.55f), rnd(8, 20), rnd(0.45f, 0.8f), 0, 0, 0, 0});
       break;
     }
     case FX_FOG:
-      for (int i = 0; i < 6; i++) add({rnd(-300, W), 60 + i * 85.f, rnd(10, 24), 0, 0, 0, 0, 0});
+      for (int i = 0; i < 6; i++) add({rnd(-300, W), 30 + i * (H / 6.5f), rnd(10, 24), 0, 0, 0, 0, 0});
       break;
     case FX_CLEAR:
       if (!day_)
-        for (int i = 0; i < 70; i++) add({rnd(0, W), rnd(0, H * 0.72f), 0, 0, rnd(0.8f, 1.9f), 0, rnd(0, 6.28f), rnd(0.5f, 1.8f)});
+        for (int i = 0; i < (int)(70 * dens) + 6; i++) add({rnd(0, W), rnd(0, H * 0.72f), 0, 0, rnd(0.8f, 1.9f), 0, rnd(0, 6.28f), rnd(0.5f, 1.8f)});
       break;
     default: break;
   }
   if (kind == FX_PARTLY && !day_)
-    for (int i = 0; i < 40; i++) add({rnd(0, W), rnd(0, H * 0.7f), 0, 0, rnd(0.8f, 1.7f), 0, rnd(0, 6.28f), rnd(0.5f, 1.8f)});
+    for (int i = 0; i < (int)(40 * dens) + 5; i++) add({rnd(0, W), rnd(0, H * 0.7f), 0, 0, rnd(0.8f, 1.7f), 0, rnd(0, 6.28f), rnd(0.5f, 1.8f)});
 }
 
 void WeatherFX::update(float dt) {
+  const float W = aw_, H = ah_;
   if (dt > 0.2f) dt = 0.2f;
   t_ += dt;
   for (int i = 0; i < n_; i++) {
@@ -99,11 +100,11 @@ void WeatherFX::update(float dt) {
         if (p.y > H + 10) { p.y = -10; p.x = rnd(0, W); }
         break;
       case FX_CLOUDY: case FX_PARTLY:
-        if (p.vx > 0 && p.vy > 0) { p.x += p.vx * dt; if (p.x > W + 250) p.x = -300; }
+        if (p.vx > 0 && p.vy > 0) { p.x += p.vx * dt; if (p.x > W + 150) p.x = -200; }
         break;
       case FX_FOG:
         p.x += p.vx * dt;
-        if (p.x > W + 100) p.x = -700;
+        if (p.x > W + 100) p.x = -450;
         break;
       default: break;
     }
@@ -112,42 +113,50 @@ void WeatherFX::update(float dt) {
     flash_ -= dt * 2.6f;
     if (flash_ < 0) flash_ = 0;
     nextBolt_ -= dt;
-    if (nextBolt_ <= 0) { flash_ = 1; boltX_ = rnd(150, W - 150); nextBolt_ = rnd(4, 10); }
+    if (nextBolt_ <= 0) { flash_ = 1; boltX_ = rnd(W * 0.2f, W * 0.8f); nextBolt_ = rnd(4, 10); }
   }
 }
 
 void WeatherFX::draw(Canvas& c) {
+  if (kind_ == FX_NONE) return;
+  c.setClip((int)ox_ + 6, (int)oy_ + 6, (int)(ox_ + aw_) - 6, (int)(oy_ + ah_) - 6);
+  drawInner(c);
+  c.clearClip();
+}
+
+void WeatherFX::drawInner(Canvas& c) {
+  const float OX = ox_, OY = oy_;
   switch (kind_) {
     case FX_RAIN: case FX_STORM:
       for (int i = 0; i < n_; i++) {
         const P& p = p_[i];
-        c.capsule(p.x, p.y, p.x + p.vx * 0.03f, p.y + p.vy * 0.03f, 1.1f, 0xC8DEFF, p.a);
+        c.capsule(OX + p.x, OY + p.y, OX + p.x + p.vx * 0.03f, OY + p.y + p.vy * 0.03f, 1.1f, 0xC8DEFF, p.a);
       }
       if (kind_ == FX_STORM && flash_ > 0) {
         float f = flash_ > 0.7f ? 1.f : flash_ / 0.7f;  // hold, then fade
         // jagged bolt from the top
-        float x = boltX_, y = 0;
+        float x = OX + boltX_, y = OY;
         for (int s = 0; s < 9; s++) {
           float nx = x + (((s * 7919) % 11) - 5) * 9.f, ny = y + 58;
           c.capsule(x, y, nx, ny, 2.2f, 0xFFFFFF, f * 0.9f);
           x = nx; y = ny;
         }
-        c.rect(0, 0, c.w, c.h, 0xDCE6FF, 0.22f * f);
+        c.rect((int)OX, (int)OY, (int)aw_, (int)ah_, 0xDCE6FF, 0.22f * f);
       }
       break;
     case FX_SNOW:
       for (int i = 0; i < n_; i++) {
         const P& p = p_[i];
-        c.circle(p.x + sinf(t_ * p.f + p.ph) * 22, p.y, p.r, 0xFFFFFF, p.a);
+        c.circle(OX + p.x + sinf(t_ * p.f + p.ph) * 14, OY + p.y, p.r, 0xFFFFFF, p.a);
       }
       break;
     case FX_CLOUDY: case FX_PARTLY: {
       uint32_t col = day_ ? 0xFFFFFF : 0x9AA8C8;
-      float a = day_ ? 0.13f : 0.09f;
+      float a = day_ ? 0.09f : 0.07f;
       for (int i = 0; i < n_; i++) {
         const P& p = p_[i];
         if (!(p.vx > 0 && p.vy > 0)) continue;
-        blob(c, p.x, p.y, p.vy, col, a);
+        blob(c, OX + p.x, OY + p.y, p.vy, col, a);
       }
       if (kind_ == FX_PARTLY && !day_) goto stars;
       break;
@@ -155,7 +164,7 @@ void WeatherFX::draw(Canvas& c) {
     case FX_FOG:
       for (int i = 0; i < n_; i++) {
         const P& p = p_[i];
-        c.capsule(p.x, p.y, p.x + 560, p.y, 44, 0xE6ECF4, 0.065f);
+        c.capsule(OX + p.x, OY + p.y, OX + p.x + 360, OY + p.y, 30, 0xE6ECF4, 0.07f);
       }
       break;
     case FX_CLEAR:
@@ -164,7 +173,7 @@ void WeatherFX::draw(Canvas& c) {
         const P& p = p_[i];
         if (p.r <= 0 || p.vx != 0 || p.vy != 0) continue;
         float tw = 0.5f + 0.5f * sinf(t_ * p.f * 2 + p.ph);
-        c.circle(p.x, p.y, p.r, 0xFFFFFF, 0.25f + 0.65f * tw);
+        c.circle(OX + p.x, OY + p.y, p.r, 0xFFFFFF, 0.25f + 0.65f * tw);
       }
       break;
     default: break;

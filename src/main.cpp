@@ -306,6 +306,8 @@ void loop() {
   static int weatherKey = -1;
   static bool lastWifiOk = true;
   static WeatherFX fx;
+  static bool fxAreaSet = false;
+  if (!fxAreaSet) { fx.setArea(TILE_WEATHER.x, TILE_WEATHER.y, TILE_WEATHER.w, TILE_WEATHER.h); fxAreaSet = true; }
   static FxKind fxKind = FX_NONE;
   static bool fxDay = true, fxHeavy = false;
 
