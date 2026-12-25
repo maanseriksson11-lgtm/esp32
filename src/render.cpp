@@ -234,7 +234,7 @@ static TimeGeom timeGeom(Canvas& c, bool saver) {
     g.Y = (int)((c.h - Canvas::capHeight(bold, em)) / 2.f);
   } else {
     g.x0 = TILE_TIME.x + 10 - em * 0.05f;  // optical alignment with the greeting (no box: sits straight on the page)
-    g.Y = TILE_TIME.y + 118;
+    g.Y = TILE_TIME.y + 128;
   }
   return g;
 }
@@ -513,13 +513,6 @@ void renderTime(Canvas& c, const RenderState& s) {
     }
   }
 
-  if (s.saver) return;
-  // thin progress bar for the current minute
-  float bx0 = TILE_TIME.x + 8, bx1 = TILE_TIME.x + TILE_TIME.w - 8, by = TILE_TIME.y + TILE_TIME.h - 14;
-  c.capsule(bx0, by, bx1, by, 3, 0x3A3A3A);
-  float f = (s.sec + s.subsec) / 60.f;
-  if (f > 1) f = 1;
-  if (f > 0.004f) c.capsule(bx0, by, bx0 + (bx1 - bx0) * f, by, 3, WHITE);
 }
 
 void renderClock(Canvas& c, const RenderState& s) {
