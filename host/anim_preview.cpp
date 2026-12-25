@@ -31,6 +31,7 @@ int main(int argc, char** argv) {
     RenderState s; s.snapSky = true; s.hasTime = true; s.hour = k.h; s.min = 24; s.sec = 10; s.wday = 4; s.mday = 25; s.mon = 11; s.weather = &w;
     renderClock(stat, s);
     WeatherFX fx;
+    fx.setArea(TILE_WEATHER.x, TILE_WEATHER.y, TILE_WEATHER.w, TILE_WEATHER.h);
     fx.configure(fxKindOf(k.code), k.day, k.code == 65 || k.code == 75);
     for (int i = 0; i < 100; i++) fx.update(1 / 30.f);
     memcpy(frame.px, stat.px, 1024 * 600 * 2);
