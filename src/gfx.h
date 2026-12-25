@@ -54,3 +54,4 @@ struct Canvas {
 
 Font* fontBold();    // Poppins SemiBold
 Font* fontMedium();  // Poppins Medium
+Font* fontHand();    // Sacramento (flowing script)

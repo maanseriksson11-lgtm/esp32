@@ -286,17 +286,19 @@ void Canvas::crescent(float cx, float cy, float r, float cdx, float cdy, float c
 
 // ---- TrueType text (stb_truetype) ---------------------------------------------------------------
 struct Font { stbtt_fontinfo info; };
-static Font F_BOLD, F_MED;
+static Font F_BOLD, F_MED, F_HAND;
 static bool fontsReady = false;
 
 static void initFonts() {
   if (fontsReady) return;
   stbtt_InitFont(&F_BOLD.info, font_bold, 0);
   stbtt_InitFont(&F_MED.info, font_medium, 0);
+  stbtt_InitFont(&F_HAND.info, font_hand, 0);
   fontsReady = true;
 }
 Font* fontBold() { initFonts(); return &F_BOLD; }
 Font* fontMedium() { initFonts(); return &F_MED; }
+Font* fontHand() { initFonts(); return &F_HAND; }
 
 // Small glyph-bitmap cache: the same big digits are redrawn every second.
 struct CacheEntry { const Font* f; int cp; float em; unsigned char* bmp; bool used; int w, h, ox, oy; };
