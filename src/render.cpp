@@ -275,6 +275,12 @@ static int dimFor(const RenderState& s) {
 }
 
 
+// Small grey text must stay readable at night: the global dimming halves it, so lean it towards white first.
+static uint32_t lift(uint32_t col) {
+  float t = (1.f - Canvas::dimQ / 256.f) * 1.6f;
+  return t <= 0.f ? col : Canvas::mix(col, 0xFFFFFF, fminf(t, 0.8f));
+}
+
 // 1 = sunrise, 2 = sunset during the two minutes it happens (a little golden-hour moment), else 0.
 static int sunMoment(const RenderState& s) {
   const Weather* w = s.weather;
@@ -298,6 +304,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   Canvas::dimQ = dimFor(s);
   if (s.saver && Canvas::dimQ > 70) Canvas::dimQ = 70;  // screensaver: dim, never bright
   int moment = sunMoment(s);
+  const uint32_t GREY = lift(::GREY), DIM = lift(::DIM);
   easeAccent(Canvas::mix(accentFor(k, day), 0xFF7A33, 0.5f * gold + (moment ? 0.35f : 0.f)), s.snapSky);
   uint32_t acc = packf(curAcc);
   char buf[96];
@@ -318,7 +325,6 @@ void renderBase(Canvas& c, const RenderState& s) {
   const Rect FC{32, RY, 384, RH}, HW{432, RY, 190, RH}, SUN{638, RY, 354, RH};
   Rect all[4] = {TILE_WEATHER, FC, HW, SUN};  // the clock has no box: it sits straight on the page
   uint32_t wbase = Canvas::mix(TILE, acc, 0.30f);
-  for (int i = 0; i < 4; i++) { const Rect& r = all[i]; c.glow((float)r.x, (float)r.y + 12, (float)r.w, (float)r.h, TILE_R, 34, 0x000000, 0.85f); }
   Canvas::grain = 1.1f;  // fine film grain on the tile surfaces
   for (int i = 0; i < 4; i++) {
     const Rect& r = all[i];
@@ -365,7 +371,11 @@ void renderBase(Canvas& c, const RenderState& s) {
       int el = s.hasTime ? (s.hour * 60 + s.min - w->rainFetchMin + 1440) % 1440 : 0;
       if (el > 120) el = 0;
       int in = w->rainIn >= 0 ? w->rainIn - el : -1;
-      const char* what = w->rainIsSnow ? "Snow" : "Rain";
+      // name what is falling consistently with the title: while it is falling now, go by the weather code
+      int wc = w->code;
+      bool snowCode = (wc >= 71 && wc <= 77) || wc == 85 || wc == 86;
+      const char* what = w->rainState == 3 ? (snowCode ? "Snow" : (wc >= 95 ? "Storm" : "Rain")) : (w->rainIsSnow ? "Snow" : "Rain");
+      bool flake = what[0] == 'S' && what[1] == 'n' && w->rainState != 1;
       char tm[16];
       auto fmtIn = [&](int m) { if (m < 60) snprintf(tm, sizeof tm, "%d min", m < 1 ? 1 : m); else snprintf(tm, sizeof tm, "%d h", (m + 30) / 60); };
       bool wet = w->rainState != 1;
@@ -375,13 +385,23 @@ void renderBase(Canvas& c, const RenderState& s) {
       else { fmtIn(in); snprintf(buf, sizeof buf, "%s stops in %s", what, tm); }
       uint32_t dc = !wet ? DIM : Canvas::mix(acc, 0xFFFFFF, 0.3f);
       // own pill at the bottom of the tile, clearly separated from the temperature above it
-      int tw = Canvas::ttfWidth(bold, buf, 22), ph = 42, pw = tw + 62;
+      float pem = 22;
+      int ph = 42, maxPw = TILE_WEATHER.w - 2 * 28 + 8;  // keep the same margin to the tile edge as the left side
+      while (pem > 16 && Canvas::ttfWidth(bold, buf, pem) + 58 > maxPw) pem -= 1;
+      int tw = Canvas::ttfWidth(bold, buf, pem), pw = tw + 58;
       int px0 = wx - 4, py0 = TILE_WEATHER.y + TILE_WEATHER.h - 24 - ph;
       c.roundRect((float)px0, (float)py0, (float)pw, (float)ph, ph / 2.f, 0x000000, 0.28f);
-      float dx = px0 + 22, dy = py0 + ph / 2.f - 2;  // water-drop glyph
-      c.circle(dx, dy + 3, 6.2f, dc);
-      c.triangle(dx, dy - 10, dx - 5.6f, dy + 0.5f, dx + 5.6f, dy + 0.5f, dc);
-      c.ttf(bold, px0 + 40, py0 + (int)((ph - Canvas::capHeight(bold, 22)) / 2), buf, 22, wet ? WHITE : GREY);
+      float dx = px0 + 22, dy = py0 + ph / 2.f;
+      if (flake) {  // snowflake: three crossing strokes
+        for (int a2 = 0; a2 < 3; a2++) {
+          float an = a2 * 3.14159265f / 3.f, ax = cosf(an) * 8.5f, ay = sinf(an) * 8.5f;
+          c.capsule(dx - ax, dy - ay, dx + ax, dy + ay, 1.5f, dc);
+        }
+      } else {  // water drop
+        c.circle(dx, dy + 3 - 2, 6.2f, dc);
+        c.triangle(dx, dy - 12, dx - 5.6f, dy - 1.5f, dx + 5.6f, dy - 1.5f, dc);
+      }
+      c.ttf(bold, px0 + 40, py0 + (int)((ph - Canvas::capHeight(bold, pem)) / 2), buf, pem, wet ? WHITE : GREY);
     }
     snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->temp));
     float em = 96;
@@ -390,7 +410,7 @@ void renderBase(Canvas& c, const RenderState& s) {
 
   // ---- bottom row
   const uint32_t HUMC = Canvas::mix(acc, 0xFFFFFF, 0.25f), SUNC = HUMC;
-  const uint32_t LAB = 0x8E8E8E;
+  const uint32_t LAB = lift(0x8E8E8E);
   // forecast: five columns (weekday, icon, high, low); today gets a soft pill
   if (valid) {
     const Rect& r = FC;
@@ -468,6 +488,19 @@ void renderBase(Canvas& c, const RenderState& s) {
         c.circle(sx, sy, 17, SUNC, 0.22f);
         c.circle(sx, sy, 10, SUNC);
         c.circle(sx - 3, sy - 3, 3.5f, 0xFFFFFF, 0.5f);
+      }
+      // countdown in the empty space under the arc
+      if (n >= 0 && w->sunrise >= 0 && w->sunset > w->sunrise) {
+        int mins; const char* cap;
+        if (n >= w->sunrise && n < w->sunset) { mins = w->sunset - n; cap = "of daylight left"; }
+        else { mins = n < w->sunrise ? w->sunrise - n : w->sunrise + 1440 - n; cap = "until sunrise"; }
+        if (mins < 60) snprintf(buf, sizeof buf, "%d min", mins < 1 ? 1 : mins);
+        else if (mins % 60 == 0) snprintf(buf, sizeof buf, "%d h", mins / 60);
+        else snprintf(buf, sizeof buf, "%d h %d min", mins / 60, mins % 60);
+        int capH2 = (int)Canvas::capHeight(bold, 32);
+        int vy2 = (int)base - 70 + 6;
+        c.ttf(bold, (int)(cx - Canvas::ttfWidth(bold, buf, 32) / 2.f), vy2, buf, 32, WHITE);
+        c.ttf(med, (int)(cx - Canvas::ttfWidth(med, cap, 18) / 2.f), vy2 + capH2 + 12, cap, 18, GREY);
       }
       int ty2 = r.y + r.h - 22 - (int)Canvas::capHeight(bold, 22);
       c.ttf(bold, (int)(cx - R - Canvas::ttfWidth(bold, t1, 22) / 2.f), ty2, t1, 22, WHITE);
