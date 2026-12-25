@@ -23,13 +23,13 @@ static Kind kindOf(int c) {
 // One accent colour per weather type (day / night). It tints the page header and the weather tile.
 static uint32_t accentFor(Kind k, bool day) {
   switch (k) {
-    case CLEAR:  return day ? 0xFFC83D : 0x9FB4FF;
-    case PARTLY: return day ? 0x6FB6FF : 0x8FA0D8;
-    case CLOUDY: return day ? 0xA9B7C6 : 0x6F7F94;
-    case FOG:    return day ? 0xC5CED6 : 0x7F8A94;
-    case RAINY:  return day ? 0x4DA3FF : 0x3A78C4;
-    case SNOWY:  return day ? 0xCFE8FF : 0x8FB0D6;
-    case STORM:  return day ? 0xB388FF : 0x7E5BC4;
+    case CLEAR:  return day ? 0xFFB300 : 0x7C8CFF;
+    case PARTLY: return day ? 0x2FA4FF : 0x6A7FE8;
+    case CLOUDY: return day ? 0x8FB0D8 : 0x5F7DA8;
+    case FOG:    return day ? 0xB4C6D6 : 0x6F88A0;
+    case RAINY:  return day ? 0x1E88FF : 0x2D6BE0;
+    case SNOWY:  return day ? 0x8AD4FF : 0x5FA8E8;
+    case STORM:  return day ? 0xA855FF : 0x8A3FE0;
   }
   return 0xFFFFFF;
 }
@@ -171,11 +171,11 @@ static const int PAD = 32;
 
 // A raised tile: soft glow behind it, a slightly lighter top edge fading to the base colour, thin highlight rim.
 static void glowBehind(Canvas& c, const Rect& r, uint32_t col, float strength) {
-  c.glow((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, 26, col, strength);
+  c.glow((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, 34, col, strength);
 }
 static void tile(Canvas& c, const Rect& r, uint32_t base, uint32_t rim) {
   c.roundRectV((float)r.x, (float)r.y, (float)r.w, (float)r.h, TILE_R, Canvas::mix(base, 0xFFFFFF, 0.06f), Canvas::mix(base, 0x000000, 0.18f));
-  c.roundRectStroke(r.x + 0.5f, r.y + 0.5f, r.w - 1.f, r.h - 1.f, TILE_R, 1.4f, rim, 0.14f);
+  c.roundRectStroke(r.x + 0.5f, r.y + 0.5f, r.w - 1.f, r.h - 1.f, TILE_R, 1.6f, rim, 0.55f);
 }
 
 // Draws text whose capitals start at y, wrapping on spaces when wider than maxw.
@@ -238,7 +238,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   char buf[96];
 
   // page: near-black, with a faint wash of the accent colour at the top
-  uint32_t cols[3] = {Canvas::mix(PAGE, acc, 0.17f), PAGE, 0x0E0E0E};
+  uint32_t cols[3] = {Canvas::mix(PAGE, acc, 0.26f), PAGE, 0x0E0E0E};
   float pos[3] = {0.f, 0.55f, 1.f};
   c.gradientStops(cols, pos, 3);
 
@@ -246,13 +246,14 @@ void renderBase(Canvas& c, const RenderState& s) {
   const int RY = 384, RH = 184, TW = (960 - 3 * 16) / 4;
   Rect stats[4];
   for (int i = 0; i < 4; i++) stats[i] = Rect{32 + i * (TW + 16), RY, TW, RH};
-  uint32_t softAcc = Canvas::mix(acc, 0xFFFFFF, 0.25f);
-  glowBehind(c, TILE_TIME, softAcc, 0.16f);
-  glowBehind(c, TILE_WEATHER, acc, 0.40f);
-  for (int i = 0; i < 4; i++) glowBehind(c, stats[i], softAcc, 0.12f);
-  tile(c, TILE_TIME, TILE, 0xFFFFFF);
-  tile(c, TILE_WEATHER, Canvas::mix(TILE, acc, 0.22f), Canvas::mix(acc, 0xFFFFFF, 0.5f));
-  for (int i = 0; i < 4; i++) tile(c, stats[i], TILE, 0xFFFFFF);
+  // every tile gets its own vivid colour: glow behind it, a thin coloured rim, and a matching label
+  const uint32_t HUE[4] = {0xFF6B4A, 0x2FC4FF, 0x35E08F, 0xFFB020};  // feels like, humidity, wind, sun
+  glowBehind(c, TILE_TIME, acc, 0.30f);
+  glowBehind(c, TILE_WEATHER, acc, 0.55f);
+  for (int i = 0; i < 4; i++) glowBehind(c, stats[i], HUE[i], 0.30f);
+  tile(c, TILE_TIME, TILE, acc);
+  tile(c, TILE_WEATHER, Canvas::mix(TILE, acc, 0.34f), acc);
+  for (int i = 0; i < 4; i++) tile(c, stats[i], TILE, HUE[i]);
 
   // ---- time tile: city + date on top, big time, progress bar (drawn by renderTime)
   int tx = TILE_TIME.x + PAD, ty = TILE_TIME.y + 28;
@@ -293,7 +294,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   for (int i = 0; i < 4; i++) {
     const Rect& r = stats[i];
     const char* label = i == 0 ? "FEELS LIKE" : (i == 1 ? "HUMIDITY" : (i == 2 ? "WIND" : "SUN"));
-    c.ttf(med, r.x + 24, r.y + 26, label, 18, DIM, 1.f, 0.09f);
+    c.ttf(bold, r.x + 24, r.y + 26, label, 18, HUE[i], 1.f, 0.09f);
     if (!valid) { c.ttf(bold, r.x + 24, r.y + RH - 30 - (int)Canvas::capHeight(bold, 58), "-", 58, DIM); continue; }
     const float VEM = 58;
     int vy = r.y + RH - 30 - (int)Canvas::capHeight(bold, VEM);
@@ -303,11 +304,11 @@ void renderBase(Canvas& c, const RenderState& s) {
     } else if (i == 1) {
       snprintf(buf, sizeof buf, "%d", w->humidity);
       int bw = c.ttf(bold, r.x + 24, vy, buf, VEM, WHITE, 1.f, -0.02f);
-      c.ttf(bold, r.x + 24 + bw + 4, vy + (int)(Canvas::capHeight(bold, VEM) - Canvas::capHeight(bold, 28)), "%", 28, GREY);
+      c.ttf(bold, r.x + 24 + bw + 4, vy + (int)(Canvas::capHeight(bold, VEM) - Canvas::capHeight(bold, 28)), "%", 28, HUE[1]);
     } else if (i == 2) {
       snprintf(buf, sizeof buf, "%d", (int)lroundf(w->wind));
       int bw = c.ttf(bold, r.x + 24, vy, buf, VEM, WHITE, 1.f, -0.02f);
-      c.ttf(med, r.x + 24 + bw + 8, vy + (int)(Canvas::capHeight(bold, VEM) - Canvas::capHeight(med, 22)), s.imperial ? "mph" : "km/h", 22, GREY);
+      c.ttf(med, r.x + 24 + bw + 8, vy + (int)(Canvas::capHeight(bold, VEM) - Canvas::capHeight(med, 22)), s.imperial ? "mph" : "km/h", 22, HUE[2]);
     } else {
       char t1[8], t2[8];
       fmtMinutes(t1, sizeof t1, w->sunrise);
@@ -315,9 +316,9 @@ void renderBase(Canvas& c, const RenderState& s) {
       const float EM2 = 38;
       int y1 = r.y + 70, y2 = r.y + 70 + 52;
       float labH = Canvas::capHeight(med, 16), valH = Canvas::capHeight(bold, EM2);
-      c.ttf(med, r.x + 24, y1 + (int)(valH - labH), "RISE", 16, DIM, 1.f, 0.09f);
+      c.ttf(bold, r.x + 24, y1 + (int)(valH - labH), "RISE", 16, GREY, 1.f, 0.09f);
       c.ttf(bold, r.x + 92, y1, t1, EM2, WHITE);
-      c.ttf(med, r.x + 24, y2 + (int)(valH - labH), "SET", 16, DIM, 1.f, 0.09f);
+      c.ttf(bold, r.x + 24, y2 + (int)(valH - labH), "SET", 16, GREY, 1.f, 0.09f);
       c.ttf(bold, r.x + 92, y2, t2, EM2, WHITE);
     }
   }
