@@ -245,6 +245,7 @@ void renderBase(Canvas& c, const RenderState& s) {
   const Weather* w = s.weather;
   Font* bold = fontBold();
   Font* med = fontMedium();
+  Font* hand = fontHand();
   bool valid = w && w->valid;
   bool day = !valid || w->isDay;
   Kind k = valid ? kindOf(w->code) : CLEAR;
@@ -285,16 +286,21 @@ void renderBase(Canvas& c, const RenderState& s) {
     const char* greet = s.hour < 5 ? "Good night" : (s.hour < 12 ? "Good morning" : (s.hour < 18 ? "Good afternoon" : (s.hour < 22 ? "Good evening" : "Good night")));
     {
       snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
-      int dwMin = Canvas::ttfWidth(med, buf, 24), gw = Canvas::ttfWidth(med, greet, 24);
+      int dwMin = Canvas::ttfWidth(med, buf, 24), gw = Canvas::ttfWidth(hand, greet, 36);
       if (cityW + gw + dwMin + 50 <= TILE_TIME.w - 2 * PAD) {
-        c.ttf(med, tx + cityW + 18, ty + 2, greet, 24, DIM);
+        // handwritten greeting, sharing the city's baseline, with a wobbly pen underline
+        float base = ty + Canvas::capHeight(bold, 26);
+        int gx = tx + cityW + 20, gy = (int)(base - Canvas::capHeight(hand, 36));
+        uint32_t ink = Canvas::mix(acc, 0xFFFFFF, 0.35f);
+        c.ttf(hand, gx, gy, greet, 36, ink);
+        for (float x = 0; x <= gw; x += 1.5f) c.circle(gx + x, base + 9 + 2.2f * sinf(x * 0.19f) + 0.8f * sinf(x * 0.07f), 1.4f, ink, 0.8f);
         goto date;
       }
     }
     date:
     snprintf(buf, sizeof buf, "%s %d %s", DAYS[s.wday % 7], s.mday, MONTHS[s.mon % 12]);
     int dw = Canvas::ttfWidth(med, buf, 24);
-    if (cityW + dw + 40 > TILE_TIME.w - 2 * PAD || cityW + Canvas::ttfWidth(med, greet, 24) + dw + 50 > TILE_TIME.w - 2 * PAD) {
+    if (cityW + dw + 40 > TILE_TIME.w - 2 * PAD || cityW + Canvas::ttfWidth(hand, greet, 36) + dw + 50 > TILE_TIME.w - 2 * PAD) {
       snprintf(buf, sizeof buf, "%s %d %s", DAYS3[s.wday % 7], s.mday, MONTHS3[s.mon % 12]);
       dw = Canvas::ttfWidth(med, buf, 24);
     }
