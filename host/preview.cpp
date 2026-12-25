@@ -28,12 +28,13 @@ int main(int argc, char** argv) {
     {"fog", 45, true, 3.0f, "London", 7, 21, 30},
     {"rain", 63, true, 14.0f, "Bergen", 18, 42, 12},
     {"snow", 75, false, -12.0f, "Kiruna", 1, 15, 58},
+    {"storm2", 96, true, -12.0f, "Göteborg", 11, 48, 33},
     {"storm", 95, true, 28.0f, "Rome", 11, 48, 33},
     {"sunset", 0, true, 6.0f, "Stockholm", 15, 4, 10},
   };
   for (auto& k : cases) {
     Weather w; w.sunrise = 8 * 60 + 41; w.sunset = 15 * 60 + 2; w.valid = true; w.hasLocation = true; w.code = k.code; w.isDay = k.day; w.temp = k.t;
-    w.feels = k.t - 2; w.humidity = 78; w.wind = 14;
+    w.feels = k.t - 2; w.humidity = 100; w.wind = 114;
     strcpy(w.city, k.city);
     RenderState s; s.snapSky = true; s.hasTime = true; s.hour = k.h; s.min = k.m; s.sec = k.s; s.wday = 4; s.mday = 25; s.mon = 11;
     s.weather = &w;
