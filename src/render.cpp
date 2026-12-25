@@ -18,16 +18,47 @@ static Kind kindOf(int c) {
   return CLOUDY;
 }
 
-static void theme(const Weather* w, uint32_t& top, uint32_t& bot) {
-  bool day = !w || !w->valid || w->isDay;
-  Kind k = (w && w->valid) ? kindOf(w->code) : CLEAR;
+struct Sky { uint32_t top, bot; };
+
+// Zenith/horizon colours per weather type, for full day and full night.
+static void palette(Kind k, Sky& day, Sky& night) {
   switch (k) {
-    case CLEAR: case PARTLY:  top = day ? 0x1E5BA8 : 0x0A1030; bot = day ? 0x0B2447 : 0x02040C; break;
-    case CLOUDY: case FOG:    top = day ? 0x4A5668 : 0x151A26; bot = day ? 0x1F2733 : 0x07090E; break;
-    case RAINY:               top = day ? 0x2F4560 : 0x111A2A; bot = day ? 0x121C2C : 0x05080F; break;
-    case SNOWY:               top = day ? 0x5F7390 : 0x1A2436; bot = day ? 0x27354A : 0x080C14; break;
-    case STORM:               top = day ? 0x3B2F5C : 0x160F2A; bot = day ? 0x150F29 : 0x07040F; break;
+    case CLEAR:  day = {0x1766D1, 0x56A6E8}; night = {0x050A24, 0x142450}; break;
+    case PARTLY: day = {0x2B72C4, 0x6FA3D2}; night = {0x0A1230, 0x1A2646}; break;
+    case CLOUDY: day = {0x56647A, 0x8795A8}; night = {0x151A26, 0x2A3140}; break;
+    case FOG:    day = {0x7C8794, 0xAEB7C1}; night = {0x232A33, 0x3C444F}; break;
+    case RAINY:  day = {0x33475E, 0x5A708A}; night = {0x0E1624, 0x1F2D40}; break;
+    case SNOWY:  day = {0x6F86A3, 0xB4C4D6}; night = {0x1B2638, 0x3A4A62}; break;
+    case STORM:  day = {0x2A2145, 0x504570}; night = {0x0C0818, 0x241B3A}; break;
   }
+}
+
+static int hhmm(int h, int m) { return h * 60 + m; }
+
+static void theme(const RenderState& s, uint32_t& top, uint32_t& bot) {
+  const Weather* w = s.weather;
+  Kind k = (w && w->valid) ? kindOf(w->code) : CLEAR;
+  Sky day, night;
+  palette(k, day, night);
+
+  // light: 0 = night, 1 = day, ramping over 40 min of twilight around sunrise/sunset
+  // glow: 1 at sunrise/sunset itself, fading over 60 min -> warm horizon
+  float light = (!w || !w->valid || w->isDay) ? 1.f : 0.f, glow = 0.f;
+  if (s.hasTime && w && w->valid && w->sunrise >= 0 && w->sunset >= 0) {
+    int now = hhmm(s.hour, s.min);
+    auto ramp = [](float v) { return v < 0 ? 0.f : (v > 1 ? 1.f : v); };
+    float up = ramp((now - (w->sunrise - 20)) / 40.f), down = ramp(((w->sunset + 20) - now) / 40.f);
+    light = up < down ? up : down;
+    auto near = [&](int t) { float d = fabsf((float)(now - t)); return ramp(1.f - d / 60.f); };
+    float a = near(w->sunrise), b = near(w->sunset);
+    glow = a > b ? a : b;
+  }
+  float warm = (k == CLEAR || k == PARTLY) ? 0.75f : (k == CLOUDY ? 0.35f : (k == SNOWY || k == FOG ? 0.3f : 0.15f));
+  top = Canvas::mix(night.top, day.top, light);
+  bot = Canvas::mix(night.bot, day.bot, light);
+  // golden hour: orange/pink horizon, slightly purple zenith
+  bot = Canvas::mix(bot, 0xFF8A4A, glow * warm);
+  top = Canvas::mix(top, 0x5A3F8F, glow * warm * 0.45f);
 }
 
 // ---- icons -------------------------------------------------------------------------------------
@@ -124,8 +155,10 @@ void renderClock(Canvas& c, const RenderState& s) {
   Font* bold = fontBold();
   Font* med = fontMedium();
   uint32_t top, bot;
-  theme(w, top, bot);
+  theme(s, top, bot);
   c.gradient(top, bot);
+  // soft darkening behind the weather panel so white text stays readable on bright skies
+  c.rect(0, 380, c.w, c.h - 380, 0x000000, 0.14f);
   char buf[96];
 
   // date, centred like a phone lock screen
@@ -138,8 +171,8 @@ void renderClock(Canvas& c, const RenderState& s) {
   const float EM = 300;
   float cell = 0;
   for (char d = '0'; d <= '9'; d++) cell = fmaxf(cell, Canvas::advance(bold, d, EM));
-  cell -= EM * 0.04f;
-  float colonW = EM * 0.30f;
+  cell -= EM * 0.09f;
+  float colonW = EM * 0.26f;
   float total = 4 * cell + colonW;
   float x = (c.w - total) / 2;
   const int Y = 112;
@@ -150,7 +183,7 @@ void renderClock(Canvas& c, const RenderState& s) {
       float px = x + (i < 2 ? i * cell : 2 * cell + colonW + (i - 2) * cell);
       char ch[2] = {t[i], 0};
       float adv = Canvas::advance(bold, ch[0], EM);
-      c.ttf(bold, (int)(px + (cell - adv) / 2 + EM * 0.02f), Y, ch, EM, WHITE);
+      c.ttf(bold, (int)(px + (cell - adv) / 2 ), Y, ch, EM, WHITE);
     }
     float cx = x + 2 * cell + colonW / 2, r = EM * 0.032f;
     bool on = (s.sec % 2) == 0;

@@ -18,10 +18,20 @@ uint32_t Canvas::mix(uint32_t a, uint32_t b, float t) {
 }
 
 void Canvas::gradient(uint32_t top, uint32_t bottom) {
+  // RGB565 has only 32/64 levels per channel, which bands on smooth gradients; ordered dithering hides it.
+  static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
   for (int y = 0; y < h; y++) {
-    uint16_t c = pack(mix(top, bottom, (float)y / (h - 1)));
+    float t = (float)y / (h - 1);
+    float r = ((top >> 16) & 255) * (1 - t) + ((bottom >> 16) & 255) * t;
+    float g = ((top >> 8) & 255) * (1 - t) + ((bottom >> 8) & 255) * t;
+    float b = (top & 255) * (1 - t) + (bottom & 255) * t;
     uint16_t* row = px + (size_t)y * w;
-    for (int x = 0; x < w; x++) row[x] = c;
+    for (int x = 0; x < w; x++) {
+      float d = (bayer[y & 3][x & 3] + 0.5f) / 16.f;  // 0..1
+      int rr = (int)(r + (d - 0.5f) * 8 + 0.5f), gg = (int)(g + (d - 0.5f) * 4 + 0.5f), bb = (int)(b + (d - 0.5f) * 8 + 0.5f);
+      rr = rr < 0 ? 0 : (rr > 255 ? 255 : rr); gg = gg < 0 ? 0 : (gg > 255 ? 255 : gg); bb = bb < 0 ? 0 : (bb > 255 ? 255 : bb);
+      row[x] = pack(((uint32_t)rr << 16) | ((uint32_t)gg << 8) | (uint32_t)bb);
+    }
   }
 }
 
