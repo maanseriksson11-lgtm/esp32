@@ -57,7 +57,7 @@ void WeatherFX::configure(FxKind kind, bool isDay, bool heavy) {
       int n = (int)(((kind == FX_STORM || heavy) ? 220 : 130) * dens) + 8;
       for (int i = 0; i < n; i++) {
         float vy = rnd(900, 1500);
-        add({rnd(-100, W + 100), rnd(0, H), -vy * 0.13f, vy, 0, rnd(0.22f, 0.5f), 0, 0});
+        add({rnd(-180, W + 40), rnd(0, H), vy * 0.13f, vy, 0, rnd(0.22f, 0.5f), 0, 0});
       }
       break;
     }
@@ -93,11 +93,13 @@ void WeatherFX::update(float dt) {
     switch (kind_) {
       case FX_RAIN: case FX_STORM:
         p.x += p.vx * dt; p.y += p.vy * dt;
-        if (p.y > H + 60) { p.y = -60; p.x = rnd(-100, W + 100); }
+        if (p.y > H + 60) { p.y = -60; p.x = rnd(-180, W + 40); }
         break;
       case FX_SNOW:
         p.y += p.vy * dt;
-        if (p.y > H + 10) { p.y = -10; p.x = rnd(0, W); }
+        p.x += (14 + p.vy * 0.22f) * dt;  // drifts to the right
+        if (p.x > W + 20) p.x -= W + 40;
+        if (p.y > H + 10) { p.y = -10; p.x = rnd(-60, W); }
         break;
       case FX_CLOUDY: case FX_PARTLY:
         if (p.vx > 0 && p.vy > 0) { p.x += p.vx * dt; if (p.x > W + 150) p.x = -200; }
