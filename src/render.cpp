@@ -143,15 +143,17 @@ static void moon(Canvas& c, float x, float y, float s, float phase) {
       uint32_t col = Canvas::mix(0x6F7FA8, 0xFFF3C4, lit);
       float rr = nx * nx + ny * ny;
       col = Canvas::mix(col, 0x8A7F5C, 0.30f * rr * lit);   // limb darkening
+      col = Canvas::mix(col, 0x5A6A90, 0.18f * (1.f - lit) * (1.f - rr));  // faint rounded shading on the dark side
       col = Canvas::mix(col, 0xFFFFFF, 0.16f * lit * fmaxf(0.f, -nx * 0.6f - ny * 0.8f));  // soft sheen, upper left
       for (int k = 0; k < 6; k++) {  // craters
         float cdx = nx - CR[k][0], cdy = ny - CR[k][1], d = sqrtf(cdx * cdx + cdy * cdy) / CR[k][2];
         if (d < 1.f) {
           col = Canvas::mix(col, 0xA89A66, 0.55f * lit * (1.f - d * d));
+          col = Canvas::mix(col, 0x3E4A66, 0.55f * (1.f - lit) * (1.f - d * d));  // craters stay faintly visible on the dark side
           if (d > 0.7f && cdx + cdy > 0) col = Canvas::mix(col, 0xFFFFFF, 0.25f * lit);  // lit rim, lower right
         }
       }
-      c.blend(px, py, col, disc * (0.30f + 0.70f * lit));  // dark side stays faintly visible (earthshine)
+      c.blend(px, py, col, disc * (0.34f + 0.66f * lit));  // dark side stays faintly visible (earthshine)
       float rim = fmaxf(0.f, 1.f - fabsf(sqrtf(dx * dx + dy * dy) - R + 1.0f) / 1.3f);  // thin ring marks the unlit edge
       if (rim > 0) c.blend(px, py, 0x8FA0C8, 0.35f * rim * (1.f - lit));
     }
