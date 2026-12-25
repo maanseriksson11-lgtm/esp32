@@ -3,6 +3,8 @@
 // Portable (no Arduino deps) so the same code runs on the ESP32 and in the host preview.
 #include <stdint.h>
 
+struct Font;
+
 struct Canvas {
   uint16_t* px;
   int w, h;
@@ -22,10 +24,12 @@ struct Canvas {
   // circle A minus circle B (crescent moon)
   void crescent(float cx, float cy, float r, float cutDx, float cutDy, float cutR, uint32_t rgb);
 
-  // 5x7 bitmap text, uppercase only (lowercase is upcased). Returns advance in px.
-  int text(int x, int y, const char* s, int scale, uint32_t rgb, float a = 1.f);
-  static int textWidth(const char* s, int scale);
-
-  // 7-segment style digit / minus, drawn with rounded segments. ghost = unlit segment colour (0 = don't draw unlit segments).
-  void digit(int x, int y, int w, int h, int t, char ch, uint32_t on, uint32_t ghost);
+  // TrueType text. y = top of capital letters, em = font size in px, track = extra spacing (in em).
+  int ttf(Font* f, int x, int y, const char* utf8, float em, uint32_t rgb, float a = 1.f, float track = 0);
+  static int ttfWidth(Font* f, const char* utf8, float em, float track = 0);
+  static float advance(Font* f, int codepoint, float em);
+  static float capHeight(Font* f, float em);
 };
+
+Font* fontBold();    // Poppins SemiBold
+Font* fontMedium();  // Poppins Medium
