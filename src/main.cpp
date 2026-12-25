@@ -14,6 +14,7 @@
 
 #include "gfx.h"
 #include "render.h"
+#include "anim.h"
 #include "setup_ui.h"
 #include "touch.h"
 #include "weather.h"
@@ -41,7 +42,9 @@ static constexpr uint8_t CH422G_MODE = 0x24, CH422G_OUT = 0x38;
 static constexpr uint8_t EXIO_TP_RST = 1 << 0, EXIO_BACKLIGHT = 1 << 1, EXIO_LCD_RST = 1 << 2, EXIO_SD_CS = 1 << 3;
 
 static esp_lcd_panel_handle_t panel;
-static uint16_t* frame;  // back buffer in PSRAM
+static uint16_t* frame;       // back buffer in PSRAM (what gets sent to the panel)
+static uint16_t* staticFrame; // the rendered clock screen, redrawn once per second
+static Canvas staticCanvas;
 static Canvas canvas;
 
 static void ch422gWrite(uint8_t addr, uint8_t v) {
@@ -91,6 +94,8 @@ static void initDisplay() {
 
   frame = (uint16_t*)heap_caps_malloc((size_t)H_RES * V_RES * 2, MALLOC_CAP_SPIRAM);
   canvas = Canvas{frame, H_RES, V_RES};
+  staticFrame = (uint16_t*)heap_caps_malloc((size_t)H_RES * V_RES * 2, MALLOC_CAP_SPIRAM);
+  staticCanvas = Canvas{staticFrame, H_RES, V_RES};
 }
 
 static void backlight(bool on) {
@@ -295,26 +300,62 @@ void loop() {
   if (holdStart && millis() - holdStart > 2000) { holdStart = 0; enterSetup(true); return; }
 
   static int lastSec = -1;
+  static bool staticValid = false;
+  static uint32_t lastFrame = 0;
+  static WeatherFX fx;
+  static FxKind fxKind = FX_NONE;
+  static bool fxDay = true, fxHeavy = false;
+
   struct tm tm_;
   bool haveTime = syncedOffset != INT32_MIN && getLocalTime(&tm_, 0);
-  if (haveTime && tm_.tm_sec == lastSec) { delay(20); return; }
-  if (haveTime) lastSec = tm_.tm_sec;
 
-  Weather w;
-  portENTER_CRITICAL(&mux);
-  w = shared;
-  portEXIT_CRITICAL(&mux);
+  // 1) once per second: render the clock screen into the static buffer
+  if (!haveTime || tm_.tm_sec != lastSec || !staticValid) {
+    if (haveTime) lastSec = tm_.tm_sec;
+    Weather w;
+    portENTER_CRITICAL(&mux);
+    w = shared;
+    portEXIT_CRITICAL(&mux);
 
-  RenderState s;
-  s.weather = &w;
-  s.imperial = IMPERIAL;
-  if (haveTime) {
-    s.hasTime = true;
-    s.hour = tm_.tm_hour; s.min = tm_.tm_min; s.sec = tm_.tm_sec;
-    s.wday = tm_.tm_wday; s.mday = tm_.tm_mday; s.mon = tm_.tm_mon;
+    RenderState s;
+    s.weather = &w;
+    s.imperial = IMPERIAL;
+    if (haveTime) {
+      s.hasTime = true;
+      s.hour = tm_.tm_hour; s.min = tm_.tm_min; s.sec = tm_.tm_sec;
+      s.wday = tm_.tm_wday; s.mday = tm_.tm_mday; s.mon = tm_.tm_mon;
+    }
+    if (WiFi.status() != WL_CONNECTED) s.status = "Connecting to WiFi...";
+    renderClock(staticCanvas, s);
+    staticValid = true;
+
+    FxKind k = (w.valid && !s.status) ? fxKindOf(w.code) : FX_NONE;
+    bool heavy = w.code == 65 || w.code == 75 || w.code == 82;
+    if (k != fxKind || w.isDay != fxDay || heavy != fxHeavy) {
+      fxKind = k; fxDay = w.isDay; fxHeavy = heavy;
+      fx.configure(k, w.isDay, heavy);
+    }
+    if (!haveTime) {  // no animation until the time is known
+      memcpy(frame, staticFrame, (size_t)H_RES * V_RES * 2);
+      present();
+      delay(500);
+      return;
+    }
+    lastFrame = 0;
   }
-  if (WiFi.status() != WL_CONNECTED) s.status = "Connecting to WiFi...";
-  renderClock(canvas, s);
+
+  // 2) every frame: copy the static screen, draw the weather animation on top, send to the panel
+  uint32_t now = millis();
+#ifdef DISABLE_ANIMATION
+  if (lastFrame == 0) { memcpy(frame, staticFrame, (size_t)H_RES * V_RES * 2); present(); lastFrame = now; }
+  delay(20);
+#else
+  if (lastFrame && now - lastFrame < 33) { delay(2); return; }
+  float dt = lastFrame ? (now - lastFrame) / 1000.f : 0.033f;
+  lastFrame = now;
+  memcpy(frame, staticFrame, (size_t)H_RES * V_RES * 2);
+  fx.update(dt);
+  fx.draw(canvas);
   present();
-  if (!haveTime) delay(500);
+#endif
 }

@@ -7,6 +7,7 @@ Big clock + local weather for the **Waveshare ESP32-S3-Touch-LCD-7B** (1024×600
 - Time: NTP, timezone taken automatically from your location (re-checked every 10 min, so DST follows).
 - Location: guessed from your public IP (`ipwho.is`), or fixed in `secrets.h`.
 - Weather: [Open-Meteo](https://open-meteo.com) (no API key) — icon, temperature, condition, feels-like, humidity, wind.
+- Weather animation behind the clock: rain, snow, thunderstorms with lightning, drifting clouds, fog, twinkling stars at night. (Add `#define DISABLE_ANIMATION` in `secrets.h` to turn it off.)
 - Background colour changes with the weather and day/night.
 - No UI library: a small anti-aliased renderer (`src/gfx.*`, TrueType text via stb_truetype with the Poppins font, SIL OFL) draws straight into a PSRAM framebuffer.
 
