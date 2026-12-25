@@ -176,6 +176,42 @@ void Canvas::circle(float cx, float cy, float r, uint32_t rgb, float a) {
     }
 }
 
+void Canvas::glow(float x, float y, float rw, float rh, float r, float spread, uint32_t rgb, float strength) {
+  float cx = x + rw / 2, cy = y + rh / 2, hx = rw / 2 - r, hy = rh / 2 - r;
+  int x0 = (int)floorf(x - spread) - 1, x1 = (int)ceilf(x + rw + spread) + 1;
+  int y0 = (int)floorf(y - spread) - 1, y1 = (int)ceilf(y + rh + spread) + 1;
+  int ix0 = (int)ceilf(x + r), ix1 = (int)floorf(x + rw - r);  // columns that are fully inside on straight rows
+  for (int py = y0; py <= y1; py++) {
+    bool straightRow = py >= (int)ceilf(y + r) && py <= (int)floorf(y + rh - r);
+    for (int px_ = x0; px_ <= x1; px_++) {
+      if (straightRow && px_ >= ix0 && px_ < ix1) { px_ = ix1 - 1; continue; }  // skip the interior
+      float dx = fmaxf(fabsf(px_ + 0.5f - cx) - hx, 0), dy = fmaxf(fabsf(py + 0.5f - cy) - hy, 0);
+      float d = sqrtf(dx * dx + dy * dy) - r;  // distance outside the edge
+      if (d <= -1 || d >= spread) continue;
+      float t = 1.f - (d < 0 ? 0.f : d) / spread;
+      blend(px_, py, rgb, strength * t * t * t);
+    }
+  }
+}
+
+void Canvas::roundRectV(float x, float y, float rw, float rh, float r, uint32_t top, uint32_t bottom) {
+  static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  float cx = x + rw / 2, cy = y + rh / 2, hx = rw / 2 - r, hy = rh / 2 - r;
+  for (int py = (int)floorf(y) - 1; py <= (int)ceilf(y + rh) + 1; py++) {
+    float t = clamp01((py + 0.5f - y) / rh);
+    float fr = ((top >> 16) & 255) * (1 - t) + ((bottom >> 16) & 255) * t;
+    float fg = ((top >> 8) & 255) * (1 - t) + ((bottom >> 8) & 255) * t;
+    float fb = (top & 255) * (1 - t) + (bottom & 255) * t;
+    for (int px_ = (int)floorf(x) - 1; px_ <= (int)ceilf(x + rw) + 1; px_++) {
+      float dx = fmaxf(fabsf(px_ + 0.5f - cx) - hx, 0), dy = fmaxf(fabsf(py + 0.5f - cy) - hy, 0);
+      float cov = clamp01(r - sqrtf(dx * dx + dy * dy) + 0.5f);
+      if (cov <= 0.003f) continue;
+      float d = (bayer[py & 3][px_ & 3] + 0.5f) / 16.f - 0.5f;  // dither hides banding on RGB565
+      blend(px_, py, packRgb((int)(fr + d * 8 + 0.5f), (int)(fg + d * 4 + 0.5f), (int)(fb + d * 8 + 0.5f)), cov);
+    }
+  }
+}
+
 void Canvas::roundRect(float x, float y, float rw, float rh, float r, uint32_t rgb, float a) {
   float cx = x + rw / 2, cy = y + rh / 2, hx = rw / 2 - r, hy = rh / 2 - r;
   for (int py = (int)floorf(y) - 1; py <= (int)ceilf(y + rh) + 1; py++)

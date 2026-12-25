@@ -27,6 +27,10 @@ struct Canvas {
   void blend(int x, int y, uint32_t rgb, float a);
   void rect(int x, int y, int w, int h, uint32_t rgb, float a = 1.f);
   void circle(float cx, float cy, float r, uint32_t rgb, float a = 1.f);
+  // Soft glow just outside a rounded rect (nothing is drawn inside it): quadratic falloff over `spread` px.
+  void glow(float x, float y, float w, float h, float r, float spread, uint32_t rgb, float strength);
+  // Rounded rect with a vertical colour gradient (top -> bottom).
+  void roundRectV(float x, float y, float w, float h, float r, uint32_t top, uint32_t bottom);
   void roundRect(float x, float y, float w, float h, float r, uint32_t rgb, float a = 1.f);
   void ring(float cx, float cy, float r, float thick, uint32_t rgb, float a = 1.f);
   void capsule(float x0, float y0, float x1, float y1, float r, uint32_t rgb, float a = 1.f);
