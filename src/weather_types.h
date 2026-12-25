@@ -14,6 +14,9 @@ struct Weather {
   int windDir = 0;          // degrees the wind comes FROM
   int fcount = 0;           // number of forecast days (today first)
   struct Day { int code = 0; float hi = 0, lo = 0; } fday[5];
+  // Precipitation outlook (next 12 h): 0 unknown, 1 dry, 2 starts in rainIn min, 3 raining now (stops in rainIn min, -1 = not within 12 h)
+  int rainState = 0, rainIn = 0, rainFetchMin = 0;
+  bool rainIsSnow = false;
   int utcOffset = 0;        // seconds, from Open-Meteo (DST aware at time of fetch)
 };
 

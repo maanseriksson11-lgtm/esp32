@@ -308,9 +308,31 @@ void renderBase(Canvas& c, const RenderState& s) {
     snprintf(buf, sizeof buf, "Feels like %d\xC2\xB0", (int)lroundf(w->feels));
     c.ttf(med, wx, wy + 48, buf, 22, GREY);
     icon(c, TILE_WEATHER.x + TILE_WEATHER.w - 88, TILE_WEATHER.y + 132, 104, w->code, w->isDay, moonPhase(s));
+    if (w->rainState) {
+      int el = s.hasTime ? (s.hour * 60 + s.min - w->rainFetchMin + 1440) % 1440 : 0;
+      if (el > 120) el = 0;
+      int in = w->rainIn >= 0 ? w->rainIn - el : -1;
+      const char* what = w->rainIsSnow ? "Snow" : "Rain";
+      char tm[16];
+      auto fmtIn = [&](int m) { if (m < 60) snprintf(tm, sizeof tm, "%d min", m < 1 ? 1 : m); else snprintf(tm, sizeof tm, "%d h", (m + 30) / 60); };
+      bool wet = w->rainState != 1;
+      if (w->rainState == 1) snprintf(buf, sizeof buf, "Dry for 12 h");
+      else if (w->rainState == 2) { fmtIn(in); snprintf(buf, sizeof buf, "%s in %s", what, tm); if (in < 1) snprintf(buf, sizeof buf, "%s starting", what); }
+      else if (in < 0) snprintf(buf, sizeof buf, "%s all day", what);
+      else { fmtIn(in); snprintf(buf, sizeof buf, "%s stops in %s", what, tm); }
+      uint32_t dc = !wet ? DIM : (w->rainIsSnow ? 0xCFE8FF : 0x6FC3FF);
+      // own pill at the bottom of the tile, clearly separated from the temperature above it
+      int tw = Canvas::ttfWidth(bold, buf, 22), ph = 42, pw = tw + 62;
+      int px0 = wx - 4, py0 = TILE_WEATHER.y + TILE_WEATHER.h - 24 - ph;
+      c.roundRect((float)px0, (float)py0, (float)pw, (float)ph, ph / 2.f, 0x000000, 0.28f);
+      float dx = px0 + 22, dy = py0 + ph / 2.f - 2;  // water-drop glyph
+      c.circle(dx, dy + 3, 6.2f, dc);
+      c.triangle(dx, dy - 10, dx - 5.6f, dy + 0.5f, dx + 5.6f, dy + 0.5f, dc);
+      c.ttf(bold, px0 + 40, py0 + (int)((ph - Canvas::capHeight(bold, 22)) / 2), buf, 22, wet ? WHITE : GREY);
+    }
     snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->temp));
-    float em = 120;
-    c.ttf(bold, wx - 4, TILE_WEATHER.y + TILE_WEATHER.h - 30 - (int)Canvas::capHeight(bold, em), buf, em, WHITE, 1.f, -0.03f);
+    float em = 96;
+    c.ttf(bold, wx - 4, TILE_WEATHER.y + TILE_WEATHER.h - 100 - (int)Canvas::capHeight(bold, em), buf, em, WHITE, 1.f, -0.03f);
   }
 
   // ---- bottom row: forecast, humidity, wind, sun
