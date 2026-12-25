@@ -308,9 +308,28 @@ void renderBase(Canvas& c, const RenderState& s) {
     snprintf(buf, sizeof buf, "Feels like %d\xC2\xB0", (int)lroundf(w->feels));
     c.ttf(med, wx, wy + 48, buf, 22, GREY);
     icon(c, TILE_WEATHER.x + TILE_WEATHER.w - 88, TILE_WEATHER.y + 132, 104, w->code, w->isDay, moonPhase(s));
+    if (w->rainState) {
+      int el = s.hasTime ? (s.hour * 60 + s.min - w->rainFetchMin + 1440) % 1440 : 0;
+      if (el > 120) el = 0;
+      int in = w->rainIn >= 0 ? w->rainIn - el : -1;
+      const char* what = w->rainIsSnow ? "Snow" : "Rain";
+      char tm[16];
+      auto fmtIn = [&](int m) { if (m < 60) snprintf(tm, sizeof tm, "%d min", m < 1 ? 1 : m); else snprintf(tm, sizeof tm, "%d h", (m + 30) / 60); };
+      bool wet = w->rainState != 1;
+      if (w->rainState == 1) snprintf(buf, sizeof buf, "Dry for 12 h");
+      else if (w->rainState == 2) { fmtIn(in); snprintf(buf, sizeof buf, "%s in %s", what, tm); if (in < 1) snprintf(buf, sizeof buf, "%s starting", what); }
+      else if (in < 0) snprintf(buf, sizeof buf, "%s all day", what);
+      else { fmtIn(in); snprintf(buf, sizeof buf, "%s stops in %s", what, tm); }
+      uint32_t dc = !wet ? DIM : (w->rainIsSnow ? 0xCFE8FF : 0x6FC3FF);
+      int ry = TILE_WEATHER.y + TILE_WEATHER.h - 50;
+      float dx = wx + 8, dy = ry + 12;  // small water-drop glyph
+      c.circle(dx, dy + 3, 6.2f, dc);
+      c.triangle(dx, dy - 10, dx - 5.6f, dy + 0.5f, dx + 5.6f, dy + 0.5f, dc);
+      c.ttf(bold, wx + 24, ry, buf, 22, wet ? WHITE : GREY);
+    }
     snprintf(buf, sizeof buf, "%d\xC2\xB0", (int)lroundf(w->temp));
-    float em = 120;
-    c.ttf(bold, wx - 4, TILE_WEATHER.y + TILE_WEATHER.h - 30 - (int)Canvas::capHeight(bold, em), buf, em, WHITE, 1.f, -0.03f);
+    float em = 106;
+    c.ttf(bold, wx - 4, TILE_WEATHER.y + TILE_WEATHER.h - 66 - (int)Canvas::capHeight(bold, em), buf, em, WHITE, 1.f, -0.03f);
   }
 
   // ---- bottom row: forecast, humidity, wind, sun

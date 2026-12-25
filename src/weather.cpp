@@ -59,7 +59,7 @@ bool weatherUpdate(Weather& w, bool imperial) {
   String url = "https://api.open-meteo.com/v1/forecast?latitude=" + String(w.lat, 4) +
                "&longitude=" + String(w.lon, 4) +
                "&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m"
-               "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&forecast_days=5&timezone=auto";
+               "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&forecast_days=5&minutely_15=precipitation&forecast_minutely_15=52&timezone=auto";
   if (imperial) url += "&temperature_unit=fahrenheit&wind_speed_unit=mph";
   JsonDocument doc;
   if (!getJson(url, doc)) return false;
@@ -84,6 +84,33 @@ bool weatherUpdate(Weather& w, bool imperial) {
     w.fday[i].hi = daily["temperature_2m_max"][i] | 0.0f;
     w.fday[i].lo = daily["temperature_2m_min"][i] | 0.0f;
     w.fcount = i + 1;
+  }
+  {  // precipitation outlook from the 15-minute series (each value is the sum of the preceding 15 min)
+    JsonArray mt = doc["minutely_15"]["time"], mp = doc["minutely_15"]["precipitation"];
+    const char* now = cur["time"] | (const char*)nullptr;
+    int n = mt.size();
+    w.rainState = 0;
+    if (now && n > 2 && mp.size() == (size_t)n) {
+      int idx = 0;
+      for (int i = 0; i < n; i++) if (strcmp(mt[i] | "", now) <= 0) idx = i;
+      int curMin = parseMin(now), slotMin = parseMin(mt[idx] | (const char*)nullptr);
+      int into = (curMin >= 0 && slotMin >= 0) ? (curMin - slotMin + 1440) % 1440 : 0;
+      if (into > 15) into = 0;
+      w.rainFetchMin = curMin;
+      w.rainIsSnow = w.temp <= 0.5f;
+      auto wet = [&](int j) { return (mp[j] | 0.0f) >= 0.1f; };
+      int j0 = idx + 1;
+      if (j0 < n) {
+        if (wet(j0)) {  // raining now: when does it stop?
+          w.rainState = 3; w.rainIn = -1;
+          for (int j = j0; j < n; j++) if (!wet(j)) { w.rainIn = (j - 1 - idx) * 15 - into; break; }
+        } else {
+          w.rainState = 1;
+          for (int j = j0; j < n; j++) if (wet(j)) { w.rainState = 2; w.rainIn = (j - 1 - idx) * 15 - into; break; }
+        }
+        if (w.rainIn < 1 && w.rainState != 1 && w.rainIn != -1) w.rainIn = 1;
+      }
+    }
   }
   w.utcOffset = doc["utc_offset_seconds"] | 0;
   w.valid = true;
