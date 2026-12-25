@@ -10,7 +10,14 @@ Big clock + local weather for the **Waveshare ESP32-S3-Touch-LCD-7B** (1024×600
 - Background colour changes with the weather and day/night.
 - No UI library: a small anti-aliased renderer (`src/gfx.*`, TrueType text via stb_truetype with the Poppins font, SIL OFL) draws straight into a PSRAM framebuffer.
 
-## Build & flash
+## Easy install (no tools needed)
+
+Open the install page, plug in the board (USB-C port marked **UART**) and click **Install**
+(Chrome or Edge): `https://maanseriksson11-lgtm.github.io/esp32/`
+The page is rebuilt automatically from `main`. A plain `firmware.bin` is also on the
+[latest release](../../releases/latest).
+
+## Build & flash (developers)
 
 `pio run -t upload && pio device monitor` (PlatformIO, Arduino core 3.x via pioarduino).
 Use the USB-C port marked UART. Optional settings (fixed location, Fahrenheit) go in

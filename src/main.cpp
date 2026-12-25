@@ -76,15 +76,14 @@ static void initDisplay() {
   cfg.timings.vsync_front_porch = VSYNC_FP;
   cfg.timings.flags.pclk_active_neg = 1;
   cfg.data_width = 16;
-  cfg.bits_per_pixel = 16;
   cfg.num_fbs = 1;
   cfg.bounce_buffer_size_px = H_RES * 10;  // keeps the panel fed while WiFi/PSRAM are busy
-  cfg.hsync_gpio_num = PIN_HSYNC;
-  cfg.vsync_gpio_num = PIN_VSYNC;
-  cfg.de_gpio_num = PIN_DE;
-  cfg.pclk_gpio_num = PIN_PCLK;
-  cfg.disp_gpio_num = -1;
-  for (int i = 0; i < 16; i++) cfg.data_gpio_nums[i] = PIN_DATA[i];
+  cfg.hsync_gpio_num = (gpio_num_t)PIN_HSYNC;
+  cfg.vsync_gpio_num = (gpio_num_t)PIN_VSYNC;
+  cfg.de_gpio_num = (gpio_num_t)PIN_DE;
+  cfg.pclk_gpio_num = (gpio_num_t)PIN_PCLK;
+  cfg.disp_gpio_num = GPIO_NUM_NC;
+  for (int i = 0; i < 16; i++) cfg.data_gpio_nums[i] = (gpio_num_t)PIN_DATA[i];
   cfg.flags.fb_in_psram = 1;
   ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&cfg, &panel));
   ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));

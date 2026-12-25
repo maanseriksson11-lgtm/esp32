@@ -1,0 +1,74 @@
+name: Build firmware and web flasher
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PlatformIO and esptool
+        run: pip install platformio esptool
+
+      - name: Build
+        run: pio run
+
+      - name: Make one flashable file (bootloader + partitions + app)
+        run: |
+          B=.pio/build/waveshare_7b
+          BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin | head -n1)
+          mkdir -p site
+          python -m esptool --chip esp32s3 merge_bin -o site/firmware.bin \
+            0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOT_APP0" 0x10000 $B/firmware.bin
+          cp web/index.html site/index.html
+          sed "s/__VERSION__/${GITHUB_SHA::7}/" web/manifest.json > site/manifest.json
+          ls -la site
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weather-clock-firmware
+          path: site/firmware.bin
+
+      - name: Publish latest release (direct .bin download)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest site/firmware.bin --title "Latest firmware" \
+            --notes "Flash from the web page (Chrome/Edge), or write firmware.bin at address 0x0 with esptool."
+
+      - name: Upload web flasher
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
