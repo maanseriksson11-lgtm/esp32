@@ -35,6 +35,120 @@ void Canvas::gradient(uint32_t top, uint32_t bottom) {
   }
 }
 
+static inline uint32_t packRgb(int r, int g, int b) {
+  r = r < 0 ? 0 : (r > 255 ? 255 : r); g = g < 0 ? 0 : (g > 255 ? 255 : g); b = b < 0 ? 0 : (b > 255 ? 255 : b);
+  return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+}
+
+void Canvas::gradientStops(const uint32_t* cols, const float* pos, int n) {
+  static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  for (int y = 0; y < h; y++) {
+    float t = (float)y / (h - 1);
+    int i = 0;
+    while (i < n - 2 && t > pos[i + 1]) i++;
+    float u = (t - pos[i]) / (pos[i + 1] - pos[i]);
+    u = u < 0 ? 0 : (u > 1 ? 1 : u);
+    u = u * u * (3 - 2 * u);  // smoothstep between stops
+    uint32_t a = cols[i], b = cols[i + 1];
+    float r = ((a >> 16) & 255) * (1 - u) + ((b >> 16) & 255) * u;
+    float g = ((a >> 8) & 255) * (1 - u) + ((b >> 8) & 255) * u;
+    float bl = (a & 255) * (1 - u) + (b & 255) * u;
+    uint16_t* row = px + (size_t)y * w;
+    for (int x = 0; x < w; x++) {
+      float d = (bayer[y & 3][x & 3] + 0.5f) / 16.f - 0.5f;
+      row[x] = pack(packRgb((int)(r + d * 8 + 0.5f), (int)(g + d * 4 + 0.5f), (int)(bl + d * 8 + 0.5f)));
+    }
+  }
+}
+
+void Canvas::roundRectStroke(float x, float y, float rw, float rh, float r, float t, uint32_t rgb, float a) {
+  float cx = x + rw / 2, cy = y + rh / 2, hx = rw / 2 - r, hy = rh / 2 - r;
+  for (int py = (int)floorf(y) - 2; py <= (int)ceilf(y + rh) + 2; py++)
+    for (int px_ = (int)floorf(x) - 2; px_ <= (int)ceilf(x + rw) + 2; px_++) {
+      float dx = fmaxf(fabsf(px_ + 0.5f - cx) - hx, 0), dy = fmaxf(fabsf(py + 0.5f - cy) - hy, 0);
+      float d = sqrtf(dx * dx + dy * dy);  // distance from the inner rect; the edge is at d == r
+      blend(px_, py, rgb, a * clamp01(t / 2 + 0.5f - fabsf(d - r)));
+    }
+}
+
+void Canvas::frost(float x, float y, float rw, float rh, float r, uint32_t tint, float tintA) {
+  const int S = 4;  // blur at 1/4 resolution, then upsample
+  int x0 = (int)floorf(x), y0 = (int)floorf(y), x1 = (int)ceilf(x + rw), y1 = (int)ceilf(y + rh);
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > w) x1 = w;
+  if (y1 > h) y1 = h;
+  int sw = (x1 - x0 + S - 1) / S, sh = (y1 - y0 + S - 1) / S;
+  if (sw < 2 || sh < 2) return;
+  float* a = (float*)malloc(sizeof(float) * 3 * sw * sh);
+  float* b = (float*)malloc(sizeof(float) * 3 * sw * sh);
+  if (!a || !b) { free(a); free(b); return; }
+  for (int j = 0; j < sh; j++)
+    for (int i = 0; i < sw; i++) {
+      float sr = 0, sg = 0, sb = 0;
+      int n = 0;
+      for (int jy = 0; jy < S; jy++)
+        for (int ix = 0; ix < S; ix++) {
+          int xx = x0 + i * S + ix, yy = y0 + j * S + jy;
+          if (xx >= x1 || yy >= y1) continue;
+          uint16_t p = px[(size_t)yy * w + xx];
+          sr += (p >> 8) & 0xF8; sg += (p >> 3) & 0xFC; sb += (p << 3) & 0xF8;
+          n++;
+        }
+      float* o = a + 3 * (j * sw + i);
+      o[0] = sr / n; o[1] = sg / n; o[2] = sb / n;
+    }
+  // two box-blur passes (radius 3) in each direction
+  for (int pass = 0; pass < 2; pass++) {
+    for (int j = 0; j < sh; j++)
+      for (int i = 0; i < sw; i++)
+        for (int ch = 0; ch < 3; ch++) {
+          float s = 0; int n = 0;
+          for (int k = -3; k <= 3; k++) { int ii = i + k; if (ii < 0 || ii >= sw) continue; s += a[3 * (j * sw + ii) + ch]; n++; }
+          b[3 * (j * sw + i) + ch] = s / n;
+        }
+    for (int j = 0; j < sh; j++)
+      for (int i = 0; i < sw; i++)
+        for (int ch = 0; ch < 3; ch++) {
+          float s = 0; int n = 0;
+          for (int k = -3; k <= 3; k++) { int jj = j + k; if (jj < 0 || jj >= sh) continue; s += b[3 * (jj * sw + i) + ch]; n++; }
+          a[3 * (j * sw + i) + ch] = s / n;
+        }
+  }
+  float cx = x + rw / 2, cy = y + rh / 2, hx = rw / 2 - r, hy = rh / 2 - r;
+  float tr = (tint >> 16) & 255, tg = (tint >> 8) & 255, tb = tint & 255;
+  for (int py = y0; py < y1; py++) {
+    float fy = (py - y0 + 0.5f) / S - 0.5f;
+    int j0 = (int)floorf(fy); float wy = fy - j0;
+    int j1 = j0 + 1;
+    if (j0 < 0) j0 = 0;
+    if (j1 > sh - 1) j1 = sh - 1;
+    if (j0 > sh - 1) j0 = sh - 1;
+    for (int pxl = x0; pxl < x1; pxl++) {
+      float dx = fmaxf(fabsf(pxl + 0.5f - cx) - hx, 0), dy = fmaxf(fabsf(py + 0.5f - cy) - hy, 0);
+      float cov = clamp01(r - sqrtf(dx * dx + dy * dy) + 0.5f);
+      if (cov <= 0.003f) continue;
+      float fx = (pxl - x0 + 0.5f) / S - 0.5f;
+      int i0 = (int)floorf(fx); float wx = fx - i0;
+      int i1 = i0 + 1;
+      if (i0 < 0) i0 = 0;
+      if (i1 > sw - 1) i1 = sw - 1;
+      if (i0 > sw - 1) i0 = sw - 1;
+      float col[3];
+      for (int ch = 0; ch < 3; ch++) {
+        float v00 = a[3 * (j0 * sw + i0) + ch], v10 = a[3 * (j0 * sw + i1) + ch];
+        float v01 = a[3 * (j1 * sw + i0) + ch], v11 = a[3 * (j1 * sw + i1) + ch];
+        col[ch] = (v00 * (1 - wx) + v10 * wx) * (1 - wy) + (v01 * (1 - wx) + v11 * wx) * wy;
+      }
+      uint32_t rgb = packRgb((int)(col[0] * (1 - tintA) + tr * tintA), (int)(col[1] * (1 - tintA) + tg * tintA),
+                             (int)(col[2] * (1 - tintA) + tb * tintA));
+      blend(pxl, py, rgb, cov);
+    }
+  }
+  free(a);
+  free(b);
+}
+
 void Canvas::blend(int x, int y, uint32_t rgb, float a) {
   if (x < 0 || y < 0 || x >= w || y >= h || a <= 0.003f) return;
   uint16_t* p = px + (size_t)y * w + x;

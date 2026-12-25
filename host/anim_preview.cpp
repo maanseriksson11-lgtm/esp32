@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
     Weather w; w.sunrise = 8 * 60 + 41; w.sunset = 15 * 60 + 2; w.valid = true; w.hasLocation = true;
     w.code = k.code; w.isDay = k.day; w.temp = 8; w.feels = 5; w.humidity = 80; w.wind = 14;
     strcpy(w.city, "Stockholm");
-    RenderState s; s.hasTime = true; s.hour = k.h; s.min = 24; s.sec = 10; s.wday = 4; s.mday = 25; s.mon = 11; s.weather = &w;
+    RenderState s; s.snapSky = true; s.hasTime = true; s.hour = k.h; s.min = 24; s.sec = 10; s.wday = 4; s.mday = 25; s.mon = 11; s.weather = &w;
     renderClock(stat, s);
     WeatherFX fx;
     fx.configure(fxKindOf(k.code), k.day, k.code == 65 || k.code == 75);

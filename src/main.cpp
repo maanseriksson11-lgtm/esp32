@@ -299,63 +299,84 @@ void loop() {
   if (t == 0) holdStart = 0;
   if (holdStart && millis() - holdStart > 2000) { holdStart = 0; enterSetup(true); return; }
 
-  static int lastSec = -1;
-  static bool staticValid = false;
-  static uint32_t lastFrame = 0;
+  static bool baseValid = false;
+  static int baseMin = -1, lastSec = -1, lastMin = -1;
+  static uint32_t baseMs = 0, secMs = 0, slideMs = 0, lastFrame = 0;
+  static char curTime[5] = "", prevTime[5] = "";
+  static int weatherKey = -1;
+  static bool lastWifiOk = true;
   static WeatherFX fx;
   static FxKind fxKind = FX_NONE;
   static bool fxDay = true, fxHeavy = false;
 
   struct tm tm_;
   bool haveTime = syncedOffset != INT32_MIN && getLocalTime(&tm_, 0);
+  uint32_t now = millis();
 
-  // 1) once per second: render the clock screen into the static buffer
-  if (!haveTime || tm_.tm_sec != lastSec || !staticValid) {
-    if (haveTime) lastSec = tm_.tm_sec;
-    Weather w;
-    portENTER_CRITICAL(&mux);
-    w = shared;
-    portEXIT_CRITICAL(&mux);
+  Weather w;
+  portENTER_CRITICAL(&mux);
+  w = shared;
+  portEXIT_CRITICAL(&mux);
+  bool wifiOk = WiFi.status() == WL_CONNECTED;
 
-    RenderState s;
-    s.weather = &w;
-    s.imperial = IMPERIAL;
-    if (haveTime) {
-      s.hasTime = true;
-      s.hour = tm_.tm_hour; s.min = tm_.tm_min; s.sec = tm_.tm_sec;
-      s.wday = tm_.tm_wday; s.mday = tm_.tm_mday; s.mon = tm_.tm_mon;
+  RenderState s;
+  s.weather = &w;
+  s.imperial = IMPERIAL;
+  if (haveTime) {
+    s.hasTime = true;
+    s.year = tm_.tm_year + 1900;
+    s.hour = tm_.tm_hour; s.min = tm_.tm_min; s.sec = tm_.tm_sec;
+    s.wday = tm_.tm_wday; s.mday = tm_.tm_mday; s.mon = tm_.tm_mon;
+    if (tm_.tm_sec != lastSec) { lastSec = tm_.tm_sec; secMs = now; }
+    if (tm_.tm_min != lastMin) {  // new minute: start the digit slide
+      if (lastMin >= 0) { memcpy(prevTime, curTime, 5); slideMs = now; }
+      lastMin = tm_.tm_min;
+      snprintf(curTime, sizeof curTime, "%02d%02d", tm_.tm_hour, tm_.tm_min);
     }
-    if (WiFi.status() != WL_CONNECTED) s.status = "Connecting to WiFi...";
-    renderClock(staticCanvas, s);
-    staticValid = true;
+  }
+  if (!wifiOk) s.status = "Connecting to WiFi...";
 
+  // 1) base layer (sky, sun/moon, date, glass panel): about once a minute, or when something changes
+  int wk = (w.valid ? 1 : 0) | (w.code << 1) | (w.isDay ? 1 << 8 : 0) | ((int)lroundf(w.temp) + 100) << 9;
+  bool due = !baseValid;
+  if (haveTime && tm_.tm_min != baseMin && tm_.tm_sec >= 20) due = true;  // mid-minute, away from the slide
+  if (wk != weatherKey || wifiOk != lastWifiOk) due = true;
+  if (!skySettled() && now - baseMs >= 1000) due = true;
+  if (!haveTime && now - baseMs >= 500) due = true;
+  if (due) {
+    s.snapSky = !baseValid;
+    renderBase(staticCanvas, s);
+    baseValid = true;
+    baseMs = now;
+    baseMin = haveTime ? tm_.tm_min : -1;
+    weatherKey = wk;
+    lastWifiOk = wifiOk;
     FxKind k = (w.valid && !s.status) ? fxKindOf(w.code) : FX_NONE;
     bool heavy = w.code == 65 || w.code == 75 || w.code == 82;
     if (k != fxKind || w.isDay != fxDay || heavy != fxHeavy) {
       fxKind = k; fxDay = w.isDay; fxHeavy = heavy;
       fx.configure(k, w.isDay, heavy);
     }
-    if (!haveTime) {  // no animation until the time is known
-      memcpy(frame, staticFrame, (size_t)H_RES * V_RES * 2);
-      present();
-      delay(500);
-      return;
-    }
-    lastFrame = 0;
   }
 
-  // 2) every frame: copy the static screen, draw the weather animation on top, send to the panel
-  uint32_t now = millis();
-#ifdef DISABLE_ANIMATION
-  if (lastFrame == 0) { memcpy(frame, staticFrame, (size_t)H_RES * V_RES * 2); present(); lastFrame = now; }
-  delay(20);
-#else
+  // 2) every frame: copy the base, animate the weather over it, draw the clock digits on top
+  if (!haveTime) {
+    memcpy(frame, staticFrame, (size_t)H_RES * V_RES * 2);
+    present();
+    delay(300);
+    return;
+  }
   if (lastFrame && now - lastFrame < 33) { delay(2); return; }
   float dt = lastFrame ? (now - lastFrame) / 1000.f : 0.033f;
   lastFrame = now;
   memcpy(frame, staticFrame, (size_t)H_RES * V_RES * 2);
+#ifndef DISABLE_ANIMATION
   fx.update(dt);
   fx.draw(canvas);
-  present();
 #endif
+  memcpy(s.prevTime, prevTime, 5);
+  s.slide = slideMs ? fminf((now - slideMs) / 550.f, 1.f) : 1.f;
+  s.subsec = fminf((now - secMs) / 1000.f, 1.f);
+  renderTime(canvas, s);
+  present();
 }
