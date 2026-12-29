@@ -44,15 +44,22 @@ static uint16_t* staticFrame; // the rendered clock screen, redrawn once per sec
 static Canvas staticCanvas;
 static Canvas canvas;
 
-static void ch422gWrite(uint8_t addr, uint8_t v) {
+static bool ch422gWrite(uint8_t addr, uint8_t v) {
   Wire.beginTransmission(addr);
   Wire.write(v);
-  Wire.endTransmission();
+  return Wire.endTransmission() == 0;
 }
 
 static void initDisplay() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
-  ch422gWrite(CH422G_MODE, 0x01);  // IO0..7 as outputs
+  Wire.setTimeOut(50);
+  // The I/O expander drives the backlight and the resets. If it does not answer (noisy power right after
+  // plugging in), try again instead of carrying on with a dead display.
+  for (int attempt = 0; attempt < 10 && !ch422gWrite(CH422G_MODE, 0x01); attempt++) {
+    Serial.println("CH422G did not answer, retrying");
+    delay(100);
+  }
+  Serial.printf("PSRAM: %u bytes, free internal RAM: %u bytes\n", (unsigned)ESP.getPsramSize(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
   pinMode(PIN_TOUCH_INT, OUTPUT);
   digitalWrite(PIN_TOUCH_INT, LOW);  // INT low while TP_RST rises selects touch I2C address 0x14
   ch422gWrite(CH422G_OUT, EXIO_SD_CS);  // everything in reset, backlight off
@@ -90,13 +97,24 @@ static void initDisplay() {
   ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
 
   frame = (uint16_t*)heap_caps_malloc((size_t)H_RES * V_RES * 2, MALLOC_CAP_SPIRAM);
-  canvas = Canvas{frame, H_RES, V_RES};
   staticFrame = (uint16_t*)heap_caps_malloc((size_t)H_RES * V_RES * 2, MALLOC_CAP_SPIRAM);
+  if (!frame || !staticFrame) {
+    Serial.println("Out of PSRAM: cannot allocate the screen buffers");
+    for (;;) delay(1000);
+  }
+  canvas = Canvas{frame, H_RES, V_RES};
   staticCanvas = Canvas{staticFrame, H_RES, V_RES};
 }
 
 static void backlight(bool on) {
   ch422gWrite(CH422G_OUT, EXIO_SD_CS | EXIO_LCD_RST | EXIO_TP_RST | (on ? EXIO_BACKLIGHT : 0));
+}
+
+// The backlight is never switched off, so just say "on" again every few seconds. This repairs a one-off
+// lost I2C message or a glitch of the I/O expander without any visible effect.
+static void keepBacklightOn() {
+  static uint32_t last = 0;
+  if (millis() - last > 3000) { last = millis(); backlight(true); }
 }
 
 static void present() { esp_lcd_panel_draw_bitmap(panel, 0, 0, H_RES, V_RES, frame); }
@@ -217,6 +235,7 @@ static void beginConnect(const char* ssid, const char* pass) {
 }
 
 static void setupLoop() {
+  keepBacklightOn();
   static uint32_t lastScanPoll = 0;
   bool dirty = false;
   int x, y;
@@ -305,6 +324,7 @@ void setup() {
 static uint32_t holdStart = 0;
 
 void loop() {
+  keepBacklightOn();
   if (mode == SETUP) { setupLoop(); return; }
 
   // Hold a finger on the screen for 2 seconds to open the WiFi setup.
