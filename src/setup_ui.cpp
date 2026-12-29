@@ -115,7 +115,7 @@ int SetupUI::layout(Widget* out, int cap) {
 }
 
 int SetupUI::hit(int x, int y) {
-  Widget w[96];
+  Widget* w = wbuf_;  // shared buffer: a local array would use 5 KB of the 8 KB loop stack
   int n = layout(w, 96);
   for (int i = 0; i < n; i++)
     if (x >= w[i].x && x < w[i].x + w[i].w && y >= w[i].y && y < w[i].y + w[i].h) return i;
@@ -123,7 +123,7 @@ int SetupUI::hit(int x, int y) {
 }
 
 bool SetupUI::findChar(char ch, int& x, int& y) {
-  Widget w[96];
+  Widget* w = wbuf_;  // shared buffer: a local array would use 5 KB of the 8 KB loop stack
   int n = layout(w, 96);
   for (int i = 0; i < n; i++)
     if (w[i].kind == K_CHAR && w[i].ch == ch) { x = w[i].x + w[i].w / 2; y = w[i].y + w[i].h / 2; return true; }
@@ -191,7 +191,7 @@ bool SetupUI::onTouch(int x, int y, bool down) {
   bool fire = h >= 0 && h == pressed_;
   pressed_ = -1;
   if (fire) {
-    Widget w[96];
+    Widget* w = wbuf_;  // shared buffer: a local array would use 5 KB of the 8 KB loop stack
     layout(w, 96);
     press(w[h]);
   }
@@ -229,7 +229,7 @@ void SetupUI::draw(Canvas& c) {
     return;
   }
 
-  Widget w[96];
+  Widget* w = wbuf_;  // shared buffer: a local array would use 5 KB of the 8 KB loop stack
   int n = layout(w, 96);
 
   if (screen_ == LIST) {
