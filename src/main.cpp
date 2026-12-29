@@ -125,9 +125,6 @@ static void weatherTask(void*) {
 }
 
 // ---- WiFi credentials + on-screen setup ---------------------------------------------------------
-// The default 8 KB loop stack is too small for the keyboard screen (text rendering is deep); give it more.
-SET_LOOP_TASK_STACK_SIZE(24 * 1024);
-
 static Preferences prefs;
 static SetupUI ui;
 enum Mode { CLOCK, SETUP };
