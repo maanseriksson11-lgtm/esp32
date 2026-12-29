@@ -351,7 +351,7 @@ Font* fontHeavy() { initFonts(); return &F_HEAVY; }
 
 // Small glyph-bitmap cache: the same big digits are redrawn every second.
 struct CacheEntry { const Font* f; int cp; float em; unsigned char* bmp; bool used; int w, h, ox, oy; };
-static CacheEntry cache[48];
+static CacheEntry cache[160];  // the on-screen keyboard alone needs ~60 different glyphs
 static int cacheNext = 0;
 
 static const CacheEntry* getGlyph(const Font* f, int cp, float em) {

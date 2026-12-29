@@ -192,9 +192,22 @@ static void collectScan() {
 
 static void drawUi() { ui.draw(canvas); present(); }
 
+static const char* resetName() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "";
+    case ESP_RST_SW: return "Last restart: software";
+    case ESP_RST_PANIC: return "Last restart: CRASH (panic)";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "Last restart: CRASH (watchdog)";
+    case ESP_RST_BROWNOUT: return "Last restart: low power (brownout)";
+    case ESP_RST_EXT: return "Last restart: reset button";
+    default: return "Last restart: other";
+  }
+}
+
 static void enterSetup(bool canCancel) {
   mode = SETUP;
   ui.reset(canCancel);
+  ui.setNote(resetName());
   startScan();
   drawUi();
 }
@@ -217,6 +230,10 @@ static void setupLoop() {
 
   if (ui.cancelRequested) { ui.cancelRequested = false; mode = CLOCK; return; }
   if (ui.rescanRequested) { ui.rescanRequested = false; startScan(); dirty = true; }
+  if (ui.keyboardOpened) {  // a network was picked: stop scanning so the radio and PSRAM are quiet while typing
+    ui.keyboardOpened = false;
+    if (scanning) { WiFi.scanDelete(); scanning = false; ui.setScanning(false); }
+  }
   if (ui.connectRequested) {
     ui.connectRequested = false;
     scanning = false;

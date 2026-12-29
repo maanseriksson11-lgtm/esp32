@@ -166,6 +166,7 @@ void SetupUI::press(const Widget& w) {
       pass[0] = 0;
       if (e.secure) {
         screen_ = KEYBOARD; editingSsid_ = false; text_[0] = 0; msg_[0] = 0; layer_ = 0; showPw_ = false;
+        keyboardOpened = true;
       } else {
         connectRequested = true;
       }
@@ -236,6 +237,7 @@ void SetupUI::draw(Canvas& c) {
     c.ttf(bold, 40, 30, "Choose a WiFi network", 42, WHITE);
     if (scanning_) c.ttf(med, 700, 38, "Scanning...", 28, SOFT);
     else if (nNets_ == 0) c.ttf(med, 40, 130, "No networks found. Tap Rescan or Other network.", 30, SOFT);
+    if (note_[0]) c.ttf(med, 40, 72, note_, 22, SOFT);
   } else {
     c.ttf(med, 190, 34, editingSsid_ ? "Network name" : "Password", 36, WHITE);
     if (!editingSsid_) {
