@@ -4,6 +4,7 @@
 #include <Wire.h>
 #include <time.h>
 #include "esp_heap_caps.h"
+#include "esp_system.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
 
@@ -124,6 +125,9 @@ static void weatherTask(void*) {
 }
 
 // ---- WiFi credentials + on-screen setup ---------------------------------------------------------
+// The default 8 KB loop stack is too small for the keyboard screen (text rendering is deep); give it more.
+SET_LOOP_TASK_STACK_SIZE(24 * 1024);
+
 static Preferences prefs;
 static SetupUI ui;
 enum Mode { CLOCK, SETUP };
@@ -252,6 +256,7 @@ static void setupLoop() {
 
 void setup() {
   Serial.begin(115200);
+  Serial.printf("Reset reason: %d\n", (int)esp_reset_reason());
   initDisplay();
 
   RenderState msg;

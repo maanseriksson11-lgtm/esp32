@@ -46,4 +46,5 @@ class SetupUI {
   bool msgError_ = false;
   NetEntry nets_[32];
   int nNets_ = 0;
+  Widget wbuf_[96];
 };
